@@ -92,6 +92,8 @@ export interface SendReport {
   duplicates: number;
   /** 수집 서버가 받지 않은 항목. 다시 보내도 같으므로 큐에서 지운다. */
   rejected: Array<{ id: string; reason: string }>;
+  /** 서버에 있게 된 항목과 서버가 붙인 레코드 번호. 나중에 하나씩 철회하는 데 쓴다 */
+  delivered: Array<{ id: string; recordId: string }>;
   /** 중간에 멈췄을 때의 이유. 남은 항목은 큐에 그대로 있고 다음에 다시 보낸다. */
   failure?: SendFailure;
 }
@@ -99,17 +101,19 @@ export interface SendReport {
 function parseResults(
   body: unknown,
   expected: number,
-): Array<{ accepted: boolean; reason?: string }> {
+): Array<{ accepted: boolean; reason?: string; recordId?: string }> {
   const results = (body as { results?: unknown } | null)?.results;
   if (!Array.isArray(results) || results.length !== expected) {
     throw new SendError({ code: "response-invalid" });
   }
   return results.map((r: unknown) => {
-    const row = r as { accepted?: unknown; reason?: unknown } | null;
+    const row = r as { accepted?: unknown; reason?: unknown; recordId?: unknown } | null;
     if (typeof row?.accepted !== "boolean") throw new SendError({ code: "response-invalid" });
-    return typeof row.reason === "string"
-      ? { accepted: row.accepted, reason: row.reason }
-      : { accepted: row.accepted };
+    return {
+      accepted: row.accepted,
+      ...(typeof row.reason === "string" ? { reason: row.reason } : {}),
+      ...(typeof row.recordId === "string" ? { recordId: row.recordId } : {}),
+    };
   });
 }
 
@@ -120,7 +124,7 @@ export async function sendDue(
   donorKey: string,
   now: Date = new Date(),
 ): Promise<SendReport> {
-  const report: SendReport = { sent: 0, duplicates: 0, rejected: [] };
+  const report: SendReport = { sent: 0, duplicates: 0, rejected: [], delivered: [] };
   try {
     const url = routeUrl(checkEndpoint(endpoint), "v1/contributions");
     const due = queue.due(now);
@@ -135,6 +139,9 @@ export async function sendDue(
         if (r.accepted) report.sent++;
         else if (r.reason === "duplicate") report.duplicates++;
         else report.rejected.push({ id: item.id, reason: r.reason ?? "" });
+        if ((r.accepted || r.reason === "duplicate") && r.recordId !== undefined) {
+          report.delivered.push({ id: item.id, recordId: r.recordId });
+        }
       });
       queue.removeWhere((item) => answered.has(item.id));
     }

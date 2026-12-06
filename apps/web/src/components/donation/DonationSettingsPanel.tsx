@@ -21,11 +21,17 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { useSettingsScope } from "../settings/SettingsScopeContext";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
-import { DONATION_RECORD_TYPE_LABELS, DONATION_USAGE_LABELS } from "./donationLabels";
+import {
+  DONATION_RECORD_TYPE_LABELS,
+  DONATION_SENSITIVE_LABELS,
+  DONATION_USAGE_LABELS,
+} from "./donationLabels";
 
 function DonationEnvironmentSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
@@ -40,6 +46,8 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
   const [pending, setPending] = useState(false);
   const [endpointDraft, setEndpointDraft] = useState<string | null>(null);
   const [endpointRefused, setEndpointRefused] = useState(false);
+  const [foldersDraft, setFoldersDraft] = useState<string | null>(null);
+  const [foldersRefused, setFoldersRefused] = useState(false);
   const [report, setReport] = useState<DonationSendReport | null>(null);
   const [withdrawal, setWithdrawal] = useState<DonationWithdrawReport | null>(null);
   const state = query.data;
@@ -70,6 +78,13 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     if (saved === null) return;
     setEndpointRefused(saved.refused === "endpoint-invalid");
     if (saved.refused === undefined) setEndpointDraft(null);
+  };
+  const saveFolders = async () => {
+    if (foldersDraft === null) return;
+    const saved = await run({ type: "folders.set", folders: foldersDraft.split(/\r?\n/) });
+    if (saved === null) return;
+    setFoldersRefused(saved.refused === "folders-invalid");
+    if (saved.refused === undefined) setFoldersDraft(null);
   };
   const failureText = (failure: DonationFailure) => {
     switch (failure.code) {
@@ -116,6 +131,16 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
   const send = async () => {
     const sent = await run({ type: "queue.send" });
     if (sent !== null) setReport(sent.sendReport ?? null);
+  };
+
+  const withdrawOne = async (recordId: string, summary: string) => {
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      gt`Ask the collection server to delete this item? This cannot be undone. "${{ content: summary.slice(0, 200) }}"`,
+      { variant: "destructive" },
+    );
+    if (!confirmed) return;
+    const result = await run({ type: "sent.withdraw", recordIds: [recordId] });
+    if (result !== null) setWithdrawal(result.withdrawReport ?? null);
   };
 
   const withdrawSent = async () => {
@@ -184,6 +209,22 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                   <TableCell>{m(DONATION_RECORD_TYPE_LABELS[entry.recordType])}</TableCell>
                   <TableCell>{m(DONATION_USAGE_LABELS[entry.usageTag])}</TableCell>
                   <TableCell className="w-full whitespace-normal">
+                    {entry.sensitive.length > 0 ? (
+                      <span className="mb-1 flex flex-wrap items-center gap-1">
+                        {entry.sensitive.map((topic) => (
+                          <Badge key={topic} variant="warning" size="sm">
+                            {m(DONATION_SENSITIVE_LABELS[topic])}
+                          </Badge>
+                        ))}
+                        <span className="text-muted-foreground text-xs">
+                          {entry.approved ? (
+                            <T>You allowed this to be sent.</T>
+                          ) : (
+                            <T>May be sensitive. Not sent until you allow it.</T>
+                          )}
+                        </span>
+                      </span>
+                    ) : null}
                     <span className="line-clamp-4 wrap-anywhere whitespace-pre-wrap" dir="auto">
                       {entry.summary}
                     </span>
@@ -191,14 +232,92 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                   <TableCell>{entry.provider}</TableCell>
                   <TableCell>{formatDateTimeTimestamp(entry.heldUntil, timestampFormat)}</TableCell>
                   <TableCell>
+                    <div className="flex gap-1">
+                      {entry.sensitive.length > 0 && !entry.approved ? (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          disabled={!allowed || pending}
+                          aria-label={gt`Allow sending this item: ${{ content: entry.summary.slice(0, 60) }}`}
+                          onClick={() => void run({ type: "queue.approve", id: entry.id })}
+                        >
+                          <T context="button: allows one sensitive item to be sent">Allow</T>
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="destructive-outline"
+                        size="xs"
+                        disabled={!allowed || pending}
+                        aria-label={gt`Delete this item: ${{ content: entry.summary.slice(0, 60) }}`}
+                        onClick={() => void run({ type: "queue.remove", id: entry.id })}
+                      >
+                        <T context="button: deletes one item waiting to be sent">Delete</T>
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </SettingsSection>
+      <SettingsSection
+        id="donation-sent"
+        title={gt`Items sent`}
+        description={
+          <T>
+            What the collection server has received from this device. You can ask it to delete any
+            item.
+          </T>
+        }
+      >
+        <Table aria-label={gt`Items sent`}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <T context="table column: the kind of donated record">Type</T>
+              </TableHead>
+              <TableHead>
+                <T>Content the server received</T>
+              </TableHead>
+              <TableHead>
+                <T context="table column: the AI provider the conversation was with">AI</T>
+              </TableHead>
+              <TableHead>
+                <T context="table column: when an item was sent">Sent at</T>
+              </TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {state.sent.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-center whitespace-normal">
+                  <span className="text-muted-foreground">
+                    <T>Nothing has been sent from this device.</T>
+                  </span>
+                </TableCell>
+              </TableRow>
+            ) : (
+              state.sent.map((entry) => (
+                <TableRow key={entry.recordId}>
+                  <TableCell>{m(DONATION_RECORD_TYPE_LABELS[entry.recordType])}</TableCell>
+                  <TableCell className="w-full whitespace-normal">
+                    <span className="line-clamp-4 wrap-anywhere whitespace-pre-wrap" dir="auto">
+                      {entry.summary}
+                    </span>
+                  </TableCell>
+                  <TableCell>{entry.provider}</TableCell>
+                  <TableCell>{formatDateTimeTimestamp(entry.sentAt, timestampFormat)}</TableCell>
+                  <TableCell>
                     <Button
                       variant="destructive-outline"
                       size="xs"
-                      disabled={!allowed || pending}
-                      aria-label={gt`Delete this item: ${{ content: entry.summary.slice(0, 60) }}`}
-                      onClick={() => void run({ type: "queue.remove", id: entry.id })}
+                      disabled={!allowed || pending || state.endpoint === null}
+                      aria-label={gt`Withdraw this item: ${{ content: entry.summary.slice(0, 60) }}`}
+                      onClick={() => void withdrawOne(entry.recordId, entry.summary)}
                     >
-                      <T context="button: deletes one item waiting to be sent">Delete</T>
+                      <T context="button: asks the server to delete one sent item">Withdraw</T>
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -275,6 +394,39 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
             >
               <T>Withdraw everything</T>
             </Button>
+          }
+        />
+      </SettingsSection>
+      <SettingsSection id="donation-folders" title={gt`Folders never donated`}>
+        <SettingsRow
+          title={gt`Excluded folders`}
+          description={
+            foldersRefused
+              ? gt`Not saved. Write one full folder path per line, such as C:/Work or /home/me/work.`
+              : gt`Threads working in these folders or inside them cannot turn donation on, and turn off when you add their folder. One full path per line, such as your workplace's repositories.`
+          }
+          control={
+            <div className="flex w-full flex-col items-end gap-2 sm:w-96">
+              <Textarea
+                aria-label={gt`Excluded folders`}
+                value={foldersDraft ?? state.excludedFolders.join("\n")}
+                disabled={!allowed}
+                aria-invalid={foldersRefused}
+                rows={3}
+                onChange={(event) => {
+                  setFoldersRefused(false);
+                  setFoldersDraft(event.currentTarget.value);
+                }}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!allowed || pending || foldersDraft === null}
+                onClick={() => void saveFolders()}
+              >
+                <T>Save</T>
+              </Button>
+            </div>
           }
         />
       </SettingsSection>

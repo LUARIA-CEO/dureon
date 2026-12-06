@@ -18,12 +18,16 @@ import {
   type InputSpan,
   type OutboundRecord,
   type QueueItem,
+  type SensitiveTopic,
 } from "@t3tools/donation";
 
 /** Bump when the consent text changes what a person agrees to; everyone is then asked again. */
-export const DONATION_CONSENT_VERSION = "consent-v2";
+export const DONATION_CONSENT_VERSION = "consent-v3";
 /** Prior agent replies a message is compared against. Older ones are rarely quoted back. */
 const MAX_PRIOR_ASSISTANT_TEXTS = 30;
+/** Sent records kept for withdrawing one by one. Older ones go with "withdraw everything". */
+const MAX_SENT_ENTRIES = 500;
+const MAX_EXCLUDED_FOLDERS = 50;
 
 export interface DonationRecordSummary {
   readonly recordType: OutboundRecord["recordType"];
@@ -37,6 +41,14 @@ export interface DonationQueueEntry extends DonationRecordSummary {
   readonly provider: string;
   readonly threadId: string;
   readonly createdAt: string;
+  readonly sensitive: ReadonlyArray<SensitiveTopic>;
+  readonly approved: boolean;
+}
+
+export interface DonationSentEntry extends DonationRecordSummary {
+  readonly recordId: string;
+  readonly provider: string;
+  readonly sentAt: string;
 }
 
 export interface DonationState {
@@ -45,7 +57,9 @@ export interface DonationState {
   readonly consentedAt: string | null;
   readonly enabledThreadIds: ReadonlyArray<string>;
   readonly queue: ReadonlyArray<DonationQueueEntry>;
+  readonly sent: ReadonlyArray<DonationSentEntry>;
   readonly endpoint: string | null;
+  readonly excludedFolders: ReadonlyArray<string>;
 }
 
 export interface DonationPreviewRow {
@@ -91,6 +105,30 @@ interface PersistedState {
   holdMs?: number;
   /** Written by older builds; moved into the key file on first use. */
   donorKey?: string;
+  /** Threads working in these folders are never donated, e.g. a workplace's repositories. */
+  excludedFolders?: Array<string>;
+}
+
+/** Folder paths compare with forward slashes, without a trailing slash, and case-blind on Windows. */
+function folderKey(path: string): string {
+  let key = path.trim().replace(/\\/g, "/");
+  while (key.length > 1 && key.endsWith("/")) key = key.slice(0, -1);
+  return /^[A-Za-z]:(?:\/|$)/.test(key) || key.startsWith("//") ? key.toLowerCase() : key;
+}
+
+const isAbsoluteFolder = (path: string) => /^(?:[A-Za-z]:[\\/]|\/|\\\\)/.test(path.trim());
+
+/** Whether `folder` is one of `excluded` or inside one. */
+export function isInExcludedFolder(
+  folder: string | undefined,
+  excluded: ReadonlyArray<string>,
+): boolean {
+  if (folder === undefined || folder.trim() === "") return false;
+  const key = folderKey(folder);
+  return excluded.some((entry) => {
+    const root = folderKey(entry);
+    return key === root || key.startsWith(root.endsWith("/") ? root : `${root}/`);
+  });
 }
 
 /**
@@ -135,6 +173,8 @@ const queueEntry = (item: QueueItem): DonationQueueEntry => ({
   provider: item.record.provider,
   threadId: item.threadId ?? item.record.sessionId,
   createdAt: item.record.createdAt,
+  sensitive: item.sensitive ?? [],
+  approved: item.approved === true,
 });
 
 const priorTexts = (texts: ReadonlyArray<string>) => texts.slice(-MAX_PRIOR_ASSISTANT_TEXTS);
@@ -145,6 +185,7 @@ const isSlashCommand = (text: string) => /^\s*\/[A-Za-z][\w:-]*(?:\s|$)/.test(te
 export class DonationStore {
   private readonly statePath: string;
   private readonly keysPath: string;
+  private readonly sentPath: string;
   readonly queue: OutboundQueue;
 
   constructor(stateDir: string, holdMs?: number) {
@@ -152,6 +193,7 @@ export class DonationStore {
     NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.statePath = NodePath.join(dir, "state.json");
     this.keysPath = NodePath.join(dir, "keys.json");
+    this.sentPath = NodePath.join(dir, "sent.json");
     this.queue = new OutboundQueue(NodePath.join(dir, "queue.json"), holdMs ?? this.read().holdMs);
   }
 
@@ -183,8 +225,73 @@ export class DonationStore {
       consentedAt: consented ? s.consentedAt : null,
       enabledThreadIds: consented ? Object.keys(s.threads) : [],
       queue: this.queue.list().map(queueEntry),
+      sent: this.sentList(),
       endpoint: s.endpoint,
+      excludedFolders: s.excludedFolders ?? [],
     };
+  }
+
+  private sentList(): Array<DonationSentEntry> {
+    const stored = readJsonFile(this.sentPath);
+    return Array.isArray(stored) ? (stored as Array<DonationSentEntry>) : [];
+  }
+
+  /** Keeps what the collection server now holds, so it can be withdrawn on its own later. */
+  recordSent(
+    items: ReadonlyArray<QueueItem>,
+    delivered: ReadonlyArray<{ readonly id: string; readonly recordId: string }>,
+    nowMs: number,
+  ): void {
+    if (delivered.length === 0) return;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const sentAt = new Date(nowMs).toISOString();
+    const known = new Set(this.sentList().map((entry) => entry.recordId));
+    const added: Array<DonationSentEntry> = [];
+    for (const { id, recordId } of delivered) {
+      const item = byId.get(id);
+      if (item === undefined || known.has(recordId)) continue;
+      known.add(recordId);
+      added.push({
+        ...summarizeRecord(item.record),
+        recordId,
+        provider: item.record.provider,
+        sentAt,
+      });
+    }
+    writeJsonFile(
+      this.sentPath,
+      [...added.reverse(), ...this.sentList()].slice(0, MAX_SENT_ENTRIES),
+    );
+  }
+
+  /** Forgets sent records the collection server deleted. */
+  forgetSent(recordIds: ReadonlyArray<string> | "all"): void {
+    const ids = recordIds === "all" ? null : new Set(recordIds);
+    writeJsonFile(
+      this.sentPath,
+      ids === null ? [] : this.sentList().filter((entry) => !ids.has(entry.recordId)),
+    );
+  }
+
+  excludedFolders(): ReadonlyArray<string> {
+    return this.read().excludedFolders ?? [];
+  }
+
+  /** Returns false, and keeps the saved list, when a folder is not an absolute path. */
+  setExcludedFolders(folders: ReadonlyArray<string>): boolean {
+    const cleaned: Array<string> = [];
+    const seen = new Set<string>();
+    for (const folder of folders) {
+      const trimmed = folder.trim();
+      if (trimmed === "") continue;
+      if (!isAbsoluteFolder(trimmed) || trimmed.length > 1000) return false;
+      if (seen.has(folderKey(trimmed))) continue;
+      seen.add(folderKey(trimmed));
+      cleaned.push(trimmed);
+    }
+    if (cleaned.length > MAX_EXCLUDED_FOLDERS) return false;
+    this.write({ ...this.read(), excludedFolders: cleaned });
+    return true;
   }
 
   /**
@@ -277,6 +384,10 @@ export class DonationStore {
 
   removeQueueItem(id: string): boolean {
     return this.queue.remove(id);
+  }
+
+  approveQueueItem(id: string): boolean {
+    return this.queue.approve(id);
   }
 
   /** Removes what a thread has waiting, e.g. because it was turned off or deleted. */

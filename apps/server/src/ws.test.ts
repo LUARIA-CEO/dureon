@@ -3079,6 +3079,16 @@ it.effect(
         endpoint: "http://collect.example",
       });
       assert.equal(unsaved.refused, "endpoint-invalid");
+      const badFolders = yield* writer[WS_METHODS.donationCommand]({
+        type: "folders.set",
+        folders: ["work"],
+      });
+      assert.equal(badFolders.refused, "folders-invalid");
+      const folders = yield* writer[WS_METHODS.donationCommand]({
+        type: "folders.set",
+        folders: ["/srv/work"],
+      });
+      assert.deepEqual(folders.excludedFolders, ["/srv/work"]);
       const sent = yield* writer[WS_METHODS.donationCommand]({ type: "queue.send" });
       assert.deepEqual(sent.sendReport, {
         sent: 0,
@@ -3097,7 +3107,9 @@ it.effect(
           consentedAt: "string",
           enabledThreadIds: [],
           queue: [],
+          sent: [],
           endpoint: null,
+          excludedFolders: ["/srv/work"],
         },
       );
       const revoked = yield* writer[WS_METHODS.donationCommand]({ type: "consent.revoke" });

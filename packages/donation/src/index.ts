@@ -12,6 +12,7 @@ export {
 } from "./pipeline/index.ts";
 export type { PipelineContext, Thresholds } from "./pipeline/index.ts";
 export { DEFAULT_HOLD_MS, OutboundQueue } from "./queue.ts";
+export { detectSensitive, SENSITIVE_TOPICS } from "./pipeline/sensitive.ts";
 export { checkEndpoint, mySummary, SendError, sendDue, withdraw } from "./sender.ts";
 export type { SendFailure, SendReport } from "./sender.ts";
 export { readJsonFile, writeJsonFile } from "./jsonFile.ts";

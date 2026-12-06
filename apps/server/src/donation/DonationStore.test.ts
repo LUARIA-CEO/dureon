@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import {
   DONATION_CONSENT_VERSION,
   DonationStore,
+  isInExcludedFolder,
   policyProviderForDriver,
   previewThread,
 } from "./DonationStore.ts";
@@ -227,4 +228,47 @@ it("leaves pasted ranges out and keeps what was typed around them", () => {
       nowMs: 0,
     }),
   ).toEqual([]);
+});
+
+it("holds sensitive items until approved, and remembers what was sent until it is withdrawn", () => {
+  const store = newStore();
+  consent(store);
+  store.setThreadEnabled("t", true);
+  const [entry] = store.capture({
+    threadId: "t",
+    text: "우울증 진단을 받았는데 회사에 알려야 할까",
+    driverKind: "codex",
+    priorAssistantTexts: [],
+    nowMs: 0,
+  });
+  expect(entry).toMatchObject({ sensitive: ["health"], approved: false });
+  expect(store.queue.due(new Date(8.64e7))).toHaveLength(0);
+  expect(store.approveQueueItem(entry!.id)).toBe(true);
+  expect(store.state().queue[0]).toMatchObject({ approved: true });
+
+  const items = store.queue.list();
+  store.recordSent(items, [{ id: entry!.id, recordId: "r1" }], 1000);
+  store.recordSent(items, [{ id: entry!.id, recordId: "r1" }], 2000);
+  expect(store.state().sent).toEqual([
+    expect.objectContaining({
+      recordId: "r1",
+      provider: "openai",
+      sentAt: "1970-01-01T00:00:01.000Z",
+    }),
+  ]);
+  store.forgetSent(["r1"]);
+  expect(store.state().sent).toEqual([]);
+});
+
+it("keeps excluded folders absolute and matches the folders inside them", () => {
+  const store = newStore();
+  expect(store.setExcludedFolders(["relative/path"])).toBe(false);
+  expect(store.setExcludedFolders(["C:\\Work\\", "c:/work", " /home/me/job ", ""])).toBe(true);
+  expect(store.excludedFolders()).toEqual(["C:\\Work\\", "/home/me/job"]);
+  const excluded = store.excludedFolders();
+  expect(isInExcludedFolder("c:/work/app", excluded)).toBe(true);
+  expect(isInExcludedFolder("C:\\Workshop", excluded)).toBe(false);
+  expect(isInExcludedFolder("/home/me/job", excluded)).toBe(true);
+  expect(isInExcludedFolder("/home/me/JOB", excluded)).toBe(false);
+  expect(isInExcludedFolder(undefined, excluded)).toBe(false);
 });

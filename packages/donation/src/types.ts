@@ -80,6 +80,14 @@ export interface PiiRemovalInfo {
   address: number;
   /** 파일 경로 안의 컴퓨터 사용자 이름 */
   path: number;
+  /** 호칭·직함·라벨로 알아본 사람 이름 */
+  name: number;
+  /** 법인 표기로 알아본 회사·기관 이름 */
+  company: number;
+  /** 자동차 번호판 */
+  plate: number;
+  /** 라벨이 붙은 생년월일 */
+  birthDate: number;
 }
 
 /**
@@ -105,6 +113,16 @@ export interface OutboundRecord {
   createdAt: string;
 }
 
+/** 민감할 수 있는 주제. 이 기기의 대기 목록에서만 쓰고 서버로 보내지 않는다. */
+export type SensitiveTopic =
+  | "health"
+  | "sexuality"
+  | "belief"
+  | "politics"
+  | "crime"
+  | "biometric"
+  | "ethnicity";
+
 /** 전송 대기 큐의 항목. */
 export interface QueueItem {
   id: string;
@@ -114,5 +132,9 @@ export interface QueueItem {
   threadId?: string;
   /** 이 항목이 나온 메시지. 대기 중에 고치거나 취소한 메시지의 항목을 거두는 데만 쓴다 */
   messageId?: string;
+  /** 민감할 수 있는 주제. 있으면 approved가 될 때까지 보내지 않는다 */
+  sensitive?: SensitiveTopic[];
+  /** 기부자가 민감할 수 있는 항목을 보내도 된다고 했다 */
+  approved?: boolean;
   record: OutboundRecord;
 }

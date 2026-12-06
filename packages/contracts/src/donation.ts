@@ -9,6 +9,18 @@ export const DonationRecordSummary = Schema.Struct({
 });
 export type DonationRecordSummary = typeof DonationRecordSummary.Type;
 
+/** Topics of sensitive personal information (Korean PIPA art. 23) a waiting item seems to touch. */
+export const DonationSensitiveTopic = Schema.Literals([
+  "health",
+  "sexuality",
+  "belief",
+  "politics",
+  "crime",
+  "biometric",
+  "ethnicity",
+]);
+export type DonationSensitiveTopic = typeof DonationSensitiveTopic.Type;
+
 /** A record waiting on this device; it can be removed until `heldUntil` has passed and it is sent. */
 export const DonationQueueEntry = Schema.Struct({
   ...DonationRecordSummary.fields,
@@ -17,8 +29,20 @@ export const DonationQueueEntry = Schema.Struct({
   provider: Schema.String,
   threadId: Schema.String,
   createdAt: Schema.String,
+  /** Never leaves the device. A flagged item is not sent until `approved`. */
+  sensitive: Schema.Array(DonationSensitiveTopic),
+  approved: Schema.Boolean,
 });
 export type DonationQueueEntry = typeof DonationQueueEntry.Type;
+
+/** A record the collection server holds, kept on this device so it can be withdrawn on its own. */
+export const DonationSentEntry = Schema.Struct({
+  ...DonationRecordSummary.fields,
+  recordId: Schema.String,
+  provider: Schema.String,
+  sentAt: Schema.String,
+});
+export type DonationSentEntry = typeof DonationSentEntry.Type;
 
 export const DonationState = Schema.Struct({
   consented: Schema.Boolean,
@@ -27,7 +51,11 @@ export const DonationState = Schema.Struct({
   consentedAt: Schema.NullOr(Schema.String),
   enabledThreadIds: Schema.Array(Schema.String),
   queue: Schema.Array(DonationQueueEntry),
+  /** Newest first. Older records can still be withdrawn with everything else. */
+  sent: Schema.Array(DonationSentEntry),
   endpoint: Schema.NullOr(Schema.String),
+  /** Threads working in these folders are never donated. */
+  excludedFolders: Schema.Array(Schema.String),
 });
 export type DonationState = typeof DonationState.Type;
 
@@ -43,6 +71,8 @@ export const DonationPreview = Schema.Struct({
   rows: Schema.Array(DonationPreviewRow),
   /** The thread's provider does not allow collection, so nothing of it is ever queued. */
   excluded: Schema.Boolean,
+  /** The thread works in a folder the person excluded from donation. */
+  folderExcluded: Schema.Boolean,
 });
 export type DonationPreview = typeof DonationPreview.Type;
 
@@ -68,10 +98,20 @@ export const DonationCommand = Schema.Union([
     enabled: Schema.Boolean,
   }),
   Schema.Struct({ type: Schema.Literal("queue.remove"), id: Schema.String }),
+  /** Lets an item flagged as possibly sensitive be sent. */
+  Schema.Struct({ type: Schema.Literal("queue.approve"), id: Schema.String }),
+  /** Replaces the excluded folders; threads in them are turned off and their items removed. */
+  Schema.Struct({ type: Schema.Literal("folders.set"), folders: Schema.Array(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("endpoint.set"), endpoint: Schema.NullOr(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("queue.send") }),
-  /** Asks the collection server to delete everything this device sent, and empties the queue. */
-  Schema.Struct({ type: Schema.Literal("sent.withdraw") }),
+  /**
+   * Asks the collection server to delete what this device sent. Without `recordIds` that is
+   * everything, and the queue is emptied too.
+   */
+  Schema.Struct({
+    type: Schema.Literal("sent.withdraw"),
+    recordIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
 ]);
 export type DonationCommand = typeof DonationCommand.Type;
 
@@ -117,7 +157,14 @@ export const DonationCommandResult = Schema.Struct({
   ...DonationState.fields,
   /** Set when the command changed nothing, with the reason. */
   refused: Schema.optionalKey(
-    Schema.Literals(["consent-outdated", "not-consented", "provider-excluded", "endpoint-invalid"]),
+    Schema.Literals([
+      "consent-outdated",
+      "not-consented",
+      "provider-excluded",
+      "folder-excluded",
+      "endpoint-invalid",
+      "folders-invalid",
+    ]),
   ),
   /** Present after `queue.send`. */
   sendReport: Schema.optionalKey(DonationSendReport),

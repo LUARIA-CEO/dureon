@@ -1,4 +1,4 @@
-import type { DonationRecordSummary } from "@t3tools/contracts";
+import type { DonationQueueEntry, DonationRecordSummary } from "@t3tools/contracts";
 import { msg, type Msg } from "gt-react";
 
 export const DONATION_RECORD_TYPE_LABELS: Readonly<
@@ -27,4 +27,16 @@ export const DONATION_USAGE_LABELS: Readonly<
   eval_only: msg({
     context: "what a donated record may be used for: evaluating models only",
   })`Evaluation`,
+};
+
+export const DONATION_SENSITIVE_LABELS: Readonly<
+  Record<DonationQueueEntry["sensitive"][number], string | Msg>
+> = {
+  health: msg({ context: "sensitive topic a donated item may touch" })`Health`,
+  sexuality: msg({ context: "sensitive topic a donated item may touch" })`Sex life`,
+  belief: msg({ context: "sensitive topic a donated item may touch" })`Beliefs`,
+  politics: msg({ context: "sensitive topic a donated item may touch" })`Politics`,
+  crime: msg({ context: "sensitive topic a donated item may touch" })`Crime`,
+  biometric: msg({ context: "sensitive topic a donated item may touch" })`Genetics or biometrics`,
+  ethnicity: msg({ context: "sensitive topic a donated item may touch" })`Ethnicity`,
 };

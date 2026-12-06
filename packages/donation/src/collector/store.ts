@@ -29,6 +29,18 @@ export interface StoredRecord {
   confirmedIn?: string;
   receivedAt: string;
   withdrawnAt?: string;
+  /** 다른 기부자가 먼저 보낸 같은 글. 점수가 없고 데이터셋 버전에 넣지 않는다 */
+  duplicateOf?: string;
+}
+
+/** 데이터셋 버전을 한 곳에 넘긴 기록. salt는 납품용 식별자를 다시 만들어 회수 목록을 낼 때 쓴다 */
+export interface Delivery {
+  deliveryId: string;
+  versionId: string;
+  recipient: string;
+  createdAt: string;
+  salt: string;
+  recordIds: string[];
 }
 
 export interface LedgerEntry {
@@ -66,6 +78,9 @@ export interface VersionManifest {
 interface State {
   records: Record<string, StoredRecord>;
   versions: VersionManifest[];
+  /** 정규화한 글의 해시 → 그 글을 처음 보낸 레코드 */
+  contentIndex: Record<string, string>;
+  deliveries: Delivery[];
 }
 
 const ALLOWED_KEYS = new Set([
@@ -94,6 +109,19 @@ const TYPE_WEIGHT: Record<DataType, number> = {
 };
 
 const sha = (s: string) => NodeCrypto.createHash("sha256").update(s).digest("hex");
+const normalizeText = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** 띄어쓰기·대소문자·전각 문자만 다른 글을 같은 글로 본다. */
+function contentKeyOf(recordType: DataType, body: NonNullable<StoredRecord["body"]>): string {
+  return sha(
+    JSON.stringify([
+      recordType,
+      body.content === undefined ? null : normalizeText(body.content),
+      body.editOp ?? null,
+      body.preference ?? null,
+    ]),
+  );
+}
 
 /** 전송 형식 검사. 형식에 없는 필드가 있거나 검사 정보가 없으면 받지 않는다. */
 export function validateRecord(rec: unknown): string[] {
@@ -134,7 +162,14 @@ export class Store {
   constructor(dir: string) {
     this.dir = dir;
     NodeFS.mkdirSync(dir, { recursive: true });
-    this.state = this.load<State>("state.json", { records: {}, versions: [] });
+    // 예전 형식의 파일에는 뒤에 생긴 칸이 없다.
+    this.state = {
+      records: {},
+      versions: [],
+      contentIndex: {},
+      deliveries: [],
+      ...this.load<Partial<State>>("state.json", {}),
+    };
     this.identity = this.load<Record<string, string>>("identity.json", {});
     for (const e of this.ledger()) {
       this.lastHash = e.hash;
@@ -218,6 +253,11 @@ export class Store {
       // 같은 글을 두 사람이 보내도 각자의 레코드가 되게 가명 식별자를 함께 넣는다.
       const recordId = sha(JSON.stringify([pseudonym, r.recordType, r.provider, body]));
       if (this.state.records[recordId]) return { accepted: false, recordId, reason: "duplicate" };
+      // 남이 먼저 보낸 글을 그대로 다시 보내면 받기는 하되 점수와 데이터셋에서 뺀다.
+      const contentKey = contentKeyOf(r.recordType, body);
+      const first = this.state.records[this.state.contentIndex[contentKey] ?? ""];
+      const duplicateOf = first && !first.withdrawnAt ? first.recordId : undefined;
+      if (duplicateOf === undefined) this.state.contentIndex[contentKey] = recordId;
       this.state.records[recordId] = {
         recordId,
         pseudonym,
@@ -228,8 +268,9 @@ export class Store {
         consentVersion: r.consentVersion,
         body,
         scoreState: "provisional",
-        score: TYPE_WEIGHT[r.recordType],
+        score: duplicateOf === undefined ? TYPE_WEIGHT[r.recordType] : 0,
         receivedAt: now.toISOString(),
+        ...(duplicateOf === undefined ? {} : { duplicateOf }),
       };
       this.log({ pseudonym, event: "received", at: now.toISOString(), recordId });
       return { accepted: true, recordId };
@@ -245,7 +286,13 @@ export class Store {
   buildVersion(purpose: "train" | "eval", now: Date): VersionManifest {
     const wanted: UsageTag = purpose === "train" ? "train" : "eval_only";
     const recordIds = Object.values(this.state.records)
-      .filter((r) => r.usageTag === wanted && !r.withdrawnAt && r.body)
+      .filter(
+        (r) =>
+          r.usageTag === wanted &&
+          !r.withdrawnAt &&
+          r.body &&
+          (r.duplicateOf === undefined || this.state.records[r.duplicateOf]?.withdrawnAt),
+      )
       .map((r) => r.recordId)
       .sort();
     const previous = [...this.state.versions].reverse().find((v) => v.purpose === purpose) ?? null;
@@ -356,6 +403,135 @@ export class Store {
 
   versions(): VersionManifest[] {
     return this.state.versions;
+  }
+
+  /** 납품용 식별자. 납품마다 salt가 달라 두 납품을 맞대어 같은 기부자나 레코드를 찾을 수 없다. */
+  private releaseId(delivery: Pick<Delivery, "salt">, recordId: string): string {
+    return NodeCrypto.createHmac("sha256", delivery.salt)
+      .update(recordId)
+      .digest("hex")
+      .slice(0, 32);
+  }
+
+  /**
+   * 데이터셋 버전 하나를 받는 곳에 넘길 파일로 만든다. 가명 식별자, 레코드 식별자, 받은 날짜는
+   * 넣지 않고 받은 달만 넣는다. 이미 철회된 레코드는 뺀다.
+   */
+  createDelivery(
+    versionId: string,
+    recipient: string,
+    now: Date,
+  ): { deliveryId: string; records: number; dataPath: string; datasheetPath: string } {
+    const version = this.state.versions.find((v) => v.versionId === versionId);
+    if (!version) throw new Error(`없는 버전: ${versionId}`);
+    const name = recipient.trim();
+    if (!name || name.length > 200) throw new Error("받는 곳 이름이 없다");
+    const delivery: Delivery = {
+      deliveryId: `d-${now.toISOString().slice(0, 10)}-${NodeCrypto.randomBytes(4).toString("hex")}`,
+      versionId,
+      recipient: name,
+      createdAt: now.toISOString(),
+      salt: NodeCrypto.randomBytes(32).toString("hex"),
+      recordIds: [],
+    };
+    const lines: string[] = [];
+    const count = (map: Record<string, number>, key: string) => (map[key] = (map[key] ?? 0) + 1);
+    const byType: Record<string, number> = {};
+    const byProvider: Record<string, number> = {};
+    const byMonth: Record<string, number> = {};
+    const byConsent: Record<string, number> = {};
+    const byPolicy: Record<string, number> = {};
+    let withdrawn = 0;
+    for (const id of version.recordIds) {
+      const r = this.state.records[id];
+      if (!r || r.withdrawnAt || !r.body) {
+        withdrawn++;
+        continue;
+      }
+      delivery.recordIds.push(id);
+      const month = r.receivedAt.slice(0, 7);
+      count(byType, r.recordType);
+      count(byProvider, r.provider);
+      count(byMonth, month);
+      count(byConsent, r.consentVersion);
+      count(byPolicy, r.policyVersion);
+      lines.push(
+        JSON.stringify({
+          id: this.releaseId(delivery, id),
+          recordType: r.recordType,
+          usageTag: r.usageTag,
+          provider: r.provider,
+          receivedMonth: month,
+          ...r.body,
+        }),
+      );
+    }
+    const out = NodePath.join(this.dir, "deliveries", delivery.deliveryId);
+    NodeFS.mkdirSync(out, { recursive: true });
+    const dataPath = NodePath.join(out, "data.jsonl");
+    const datasheetPath = NodePath.join(out, "datasheet.json");
+    NodeFS.writeFileSync(dataPath, lines.length ? lines.join("\n") + "\n" : "", "utf8");
+    const datasheet = {
+      deliveryId: delivery.deliveryId,
+      versionId,
+      purpose: version.purpose,
+      versionDigest: version.digest,
+      recipient: delivery.recipient,
+      createdAt: delivery.createdAt,
+      records: lines.length,
+      leftOutAsWithdrawn: withdrawn,
+      byRecordType: byType,
+      byProvider,
+      byReceivedMonth: byMonth,
+      byConsentVersion: byConsent,
+      byPolicyVersion: byPolicy,
+      notes: [
+        "사람이 입력창에 직접 쓴 글과 수정만 담았다. AI 답변과 붙여넣은 글은 기부자 기기에서 뺐다.",
+        "개인정보는 기부자 기기에서 형식으로 알아볼 수 있는 것을 가렸다. 라벨 없는 이름처럼 형식이 없는 것은 남을 수 있다.",
+        "id는 이 납품에서만 쓰는 값이다. 기부자 식별자와 수집 서버의 레코드 식별자는 들어 있지 않다.",
+        "기부자가 철회하면 회수 목록에 id가 실린다. 받은 곳은 그 레코드를 지우고, 지운 뒤 만든 모델부터 쓰지 않는다.",
+        "usageTag가 eval_only인 레코드는 평가에만 쓴다.",
+      ],
+    };
+    NodeFS.writeFileSync(datasheetPath, JSON.stringify(datasheet, null, 2), "utf8");
+    this.state.deliveries.push(delivery);
+    this.save();
+    return { deliveryId: delivery.deliveryId, records: lines.length, dataPath, datasheetPath };
+  }
+
+  /** 납품 목록. salt와 레코드 식별자는 빼고 보여 준다. */
+  deliveries(): Array<{
+    deliveryId: string;
+    versionId: string;
+    recipient: string;
+    createdAt: string;
+    records: number;
+  }> {
+    return this.state.deliveries.map((d) => ({
+      deliveryId: d.deliveryId,
+      versionId: d.versionId,
+      recipient: d.recipient,
+      createdAt: d.createdAt,
+      records: d.recordIds.length,
+    }));
+  }
+
+  /** 납품한 뒤 철회된 레코드의 납품용 식별자. 받은 곳에 지우라고 알릴 목록이다. */
+  recall(deliveryId: string): { deliveryId: string; recipient: string; ids: string[] } {
+    const delivery = this.state.deliveries.find((d) => d.deliveryId === deliveryId);
+    if (!delivery) throw new Error(`없는 납품: ${deliveryId}`);
+    return {
+      deliveryId,
+      recipient: delivery.recipient,
+      ids: delivery.recordIds
+        .filter((id) => this.state.records[id]?.withdrawnAt)
+        .map((id) => this.releaseId(delivery, id)),
+    };
+  }
+
+  /** 접근 기록을 둘 곳. */
+  get directory(): string {
+    return this.dir;
   }
 
   record(recordId: string): StoredRecord | undefined {

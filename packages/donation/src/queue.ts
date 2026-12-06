@@ -6,6 +6,7 @@
 
 import * as NodeCrypto from "node:crypto";
 import { readJsonFile, writeJsonFile } from "./jsonFile.ts";
+import { sensitiveTopicsOf } from "./pipeline/sensitive.ts";
 import type { OutboundRecord, QueueItem } from "./types.ts";
 
 export const DEFAULT_HOLD_MS = 24 * 60 * 60 * 1000;
@@ -37,11 +38,13 @@ export class OutboundQueue {
     threadId?: string,
     messageId?: string,
   ): QueueItem {
+    const sensitive = sensitiveTopicsOf(record);
     const item: QueueItem = {
       id: NodeCrypto.randomUUID(),
       heldUntil: new Date(now.getTime() + this.holdMs).toISOString(),
       ...(threadId === undefined ? {} : { threadId }),
       ...(messageId === undefined ? {} : { messageId }),
+      ...(sensitive.length === 0 ? {} : { sensitive }),
       record,
     };
     const items = this.read();
@@ -68,8 +71,22 @@ export class OutboundQueue {
     return items.length - next.length;
   }
 
-  /** 대기 시간이 지나 전송 대상이 된 항목. */
+  /** 민감할 수 있는 항목을 보내도 된다고 표시한다. 표시했으면 true. */
+  approve(id: string): boolean {
+    const items = this.read();
+    const item = items.find((it) => it.id === id);
+    if (!item) return false;
+    item.approved = true;
+    this.write(items);
+    return true;
+  }
+
+  /** 대기 시간이 지나 전송 대상이 된 항목. 허락받지 않은 민감 항목은 빠진다. */
   due(now: Date = new Date()): QueueItem[] {
-    return this.read().filter((it) => new Date(it.heldUntil).getTime() <= now.getTime());
+    return this.read().filter(
+      (it) =>
+        new Date(it.heldUntil).getTime() <= now.getTime() &&
+        (it.sensitive === undefined || it.sensitive.length === 0 || it.approved === true),
+    );
   }
 }

@@ -144,7 +144,11 @@ export function DonationConsentDialog({
     setSaving(false);
     if (result._tag === "Success") {
       if (result.value.refused === undefined) onClose();
-      else if (result.value.refused === "provider-excluded") query.refresh();
+      else if (
+        result.value.refused === "provider-excluded" ||
+        result.value.refused === "folder-excluded"
+      )
+        query.refresh();
       else setFailure(gt`What you agree to has changed. Close this and open it again.`);
       return;
     }
@@ -153,7 +157,8 @@ export function DonationConsentDialog({
     setFailure(error instanceof Error ? error.message : gt`Could not turn donation on.`);
   };
 
-  const excluded = preview?.excluded === true;
+  const folderExcluded = preview?.folderExcluded === true;
+  const excluded = preview?.excluded === true || folderExcluded;
   return (
     <Dialog
       open
@@ -187,6 +192,13 @@ export function DonationConsentDialog({
             <p className="text-muted-foreground text-sm">
               {query.error ?? gt`Loading the preview…`}
             </p>
+          ) : folderExcluded ? (
+            <p className="text-sm">
+              <T>
+                This thread works in a folder you excluded from donation in Settings, so donation
+                stays off for it. Remove the folder from that list to donate from it.
+              </T>
+            </p>
           ) : excluded ? (
             <p className="text-sm">
               <T>
@@ -206,9 +218,17 @@ export function DonationConsentDialog({
                 </li>
                 <li>
                   <T>
-                    Phone numbers, e-mail and street addresses, ID, card and account numbers, links,
-                    passwords and keys are masked on this device. Names of people and companies are
-                    not masked automatically, so delete those items before they are sent.
+                    Phone numbers, e-mail and street addresses, ID, card, account and car plate
+                    numbers, links, passwords and keys are masked on this device. Names are masked
+                    when a title or label comes with them, and companies when a legal form does.
+                    Other names stay, so check the queue and delete those items before they are
+                    sent.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Items that may be about health, sex life, beliefs, politics, crime, genetics or
+                    ethnicity are marked and are not sent until you allow each one.
                   </T>
                 </li>
                 <li>
@@ -223,7 +243,15 @@ export function DonationConsentDialog({
                 <li>
                   <T>
                     Items marked Training are used to train and evaluate Korean language models.
-                    Items marked Evaluation are used for evaluation only.
+                    Items marked Evaluation are used for evaluation only. The operator provides them
+                    to companies and research institutes building such models, and may be paid for
+                    it. Donors are not paid.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    People may read some items to check quality. They see only what is shown on the
+                    right, never who sent it.
                   </T>
                 </li>
                 <li>

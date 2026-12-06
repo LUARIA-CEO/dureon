@@ -8,6 +8,7 @@ import { isCorrectiveTurn } from "./pipeline/corrective.ts";
 import { align } from "./pipeline/diff.ts";
 import { DEFAULT_THRESHOLDS, MAX_INPUT_CHARS, processUserInput } from "./pipeline/index.ts";
 import { removePii } from "./pipeline/pii.ts";
+import { detectSensitive } from "./pipeline/sensitive.ts";
 import { buildModelIndex, containment, filterBySimilarity } from "./pipeline/similarity.ts";
 import { DEFAULT_POLICY, usageTagFor } from "./policy.ts";
 
@@ -102,6 +103,68 @@ test("개인정보 제거: 주소, 링크, 비밀값, 경로의 사용자 이름
   assert.equal(masked("서버는 192.168.0.12"), "서버는 [IP주소]");
 });
 
+test("개인정보 제거: 호칭·직함·라벨이 붙은 이름, 법인 표기 회사, 차량번호, 라벨 붙은 번호", () => {
+  assert.equal(masked("김민수님께 메일 보내 줘"), "[이름]님께 메일 보내 줘");
+  assert.equal(masked("박지우 부장이 내일 온대"), "[이름] 부장이 내일 온대");
+  assert.equal(masked("남궁민 대표께서"), "[이름] 대표께서");
+  assert.equal(masked("이름은 홍길동입니다"), "이름은 [이름]입니다");
+  assert.equal(masked("담당자: 최서연"), "담당자: [이름]");
+  assert.equal(masked("저는 이준호입니다."), "저는 [이름]입니다.");
+  assert.equal(masked("name: John Smith"), "name: [이름]");
+  assert.equal(masked("(주)한빛소프트에서 연락이 왔어"), "[회사]에서 연락이 왔어");
+  assert.equal(masked("한빛소프트 주식회사 계약서"), "[회사] 계약서");
+  assert.equal(masked("Acme Widgets, Inc. sent it"), "[회사] sent it");
+  assert.equal(masked("차량 12가 3456 출차"), "차량 [차량번호] 출차");
+  assert.equal(masked("서울12가3456"), "[차량번호]");
+  assert.equal(masked("면허 11-23-456789-01"), "면허 [운전면허번호]");
+  assert.equal(masked("사업자 123-45-67890"), "사업자 [사업자등록번호]");
+  assert.equal(masked("생년월일: 1990-01-15"), "생년월일: [생년월일]");
+  assert.equal(masked("생일은 3월 5일이야"), "생일은 [생년월일]이야");
+  assert.equal(masked("사번: A12345 로 조회"), "사번: [식별번호] 로 조회");
+  assert.equal(masked("고객 오지현 님 상담"), "고객 [이름] 님 상담");
+  assert.equal(masked("수령인 양지섭, 주소"), "수령인 [이름], 주소");
+  assert.equal(masked("사용자 정하은(메일)"), "사용자 [이름](메일)");
+  assert.equal(masked("저 엄태희인데 인증이 안 와요"), "저 [이름]인데 인증이 안 와요");
+  assert.equal(masked("I'm Michael Han, hi"), "I'm [이름], hi");
+  assert.equal(masked("WHERE name = '이수빈'"), "WHERE name = '[이름]'");
+  assert.equal(masked("상호 (주)하늘정보통신, 대표"), "상호 [회사], 대표");
+  assert.equal(masked("거래처 대성정밀(주) 에"), "거래처 [회사] 에");
+  assert.equal(masked("우리 회사 주식회사 다온푸드 인사"), "우리 회사 [회사] 인사");
+  assert.equal(masked("블루웨이브랩스 쪽 API"), "[회사] 쪽 API");
+  assert.equal(masked("비밀번호는 qwer1234! 이고"), "비밀번호는 [비밀값] 이고");
+  assert.equal(masked("나 95년 2월 8일생인데"), "나 [생년월일]생인데");
+  assert.equal(masked("서버 2001:db8:85a3::8a2e:370:7334 바인딩"), "서버 [IP주소] 바인딩");
+  assert.equal(
+    masked("https://ghp_R8kLm2Qz7XvN4bT1wYc9Pd3Fs6Hj0AeUi5oK@github.com/a/b.git 클론"),
+    "[링크] 클론",
+  );
+  const { info } = removePii("김민수님, (주)한빛 12가 3456");
+  assert.deepEqual([info.name, info.company, info.plate], [1, 1, 1]);
+});
+
+test("개인정보 제거: 호칭·직함·일상어와 단위 붙은 숫자는 이름·번호로 보지 않는다", () => {
+  for (const src of [
+    "고객님, 선생님, 사장님, 부모님, 선배님 모두 안녕",
+    "부사장님과 이사장님, 국회의원님, 한의사님",
+    "이번 대표 회의는 취소",
+    "마음씨가 좋다",
+    "10주 5000원 적립",
+    "회의는 3월 5일이야",
+    "고객 정보를 저장하는 테이블",
+    "대표 이미지 업로드",
+    "사용자 관리 화면에서 사용자 정의 필드",
+    "비밀번호를 하드코딩하지 말고 env에서 읽어",
+    "const token = getToken();",
+    "시각 12:30:45, MAC aa:bb:cc:dd:ee:ff, std::vector",
+    "Visual Studio Code와 Android Studio 설정",
+    "에듀테크 소프트웨어 개발",
+    "name: 'Button'",
+    "버전 10.0.3.1",
+  ]) {
+    assert.equal(masked(src), src);
+  }
+});
+
 test("개인정보 제거: 날짜, 버전, 보통 문장은 건드리지 않는다", () => {
   for (const src of [
     "2025-12-05에 배포했어",
@@ -117,7 +180,19 @@ test("개인정보 제거: 날짜, 버전, 보통 문장은 건드리지 않는�
 
 test("개인정보 제거: 한 가지 글자만 길게 이어진 입력도 처리한다", () => {
   // 형식 검사가 글자 수의 제곱으로 느려지면 이 테스트가 눈에 띄게 오래 걸린다.
-  for (const unit of ["a", " ", "1", "a@", "12-", "가나 다시 ", "1."]) {
+  for (const unit of [
+    "a",
+    " ",
+    "1",
+    "a@",
+    "12-",
+    "가나 다시 ",
+    "1.",
+    "김",
+    "김민 ",
+    "(주)가",
+    "12가 ",
+  ]) {
     const src = unit.repeat(Math.floor(MAX_INPUT_CHARS / unit.length));
     assert.equal(typeof removePii(src).text, "string");
   }
@@ -221,4 +296,22 @@ test("교정성 턴 판별", () => {
   assert.equal(isCorrectiveTurn("인구가 아니라 면적을 물어본 거야", prev), true);
   assert.equal(isCorrectiveTurn("고마워, 이제 부산도 알려줘", prev), false);
   assert.equal(isCorrectiveTurn("아니, 930만 명이야", undefined), false);
+});
+
+test("민감 주제: 건강·종교·정치·범죄 같은 내용은 표시하고, 개발 용어는 표시하지 않는다", () => {
+  assert.deepEqual(detectSensitive("어제 우울증 진단을 받았어"), ["health"]);
+  assert.deepEqual(detectSensitive("민주당 당원이라서 교회도 다녀"), ["belief", "politics"]);
+  assert.deepEqual(detectSensitive("구속영장이 나왔대"), ["crime"]);
+  for (const src of [
+    "게이트웨이 설정",
+    "구속 조건을 추가해",
+    "전과 동일하게 해줘",
+    "배달의민족 API 붙여줘",
+    "투표 기능 만들어줘",
+    "진단 로그를 봐줘",
+    "서비스 장애가 났어",
+    "health check 추가",
+  ]) {
+    assert.deepEqual(detectSensitive(src), [], src);
+  }
 });

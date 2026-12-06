@@ -14,12 +14,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as ServerConfig from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import {
   DonationStore,
   isCollectionExcluded,
+  isInExcludedFolder,
   previewThread,
   type DonationPreviewRow,
   type DonationState,
@@ -68,11 +70,27 @@ const readThread = Effect.fn("Donation.readThread")(function* (
     status.auth.endpoint === undefined &&
     status.auth.type !== "customEndpoint" &&
     status.auth.type !== "bedrock";
+  // A worktree can live outside the project folder, so both are checked against excluded folders.
+  const projects = Option.getOrUndefined(yield* Effect.serviceOption(ProjectStore.ProjectStoreV2));
+  const project =
+    projects === undefined
+      ? undefined
+      : Option.getOrUndefined(
+          yield* projects
+            .get(thread.projectId, { includeDeleted: true })
+            .pipe(Effect.orElseSucceed(() => Option.none())),
+        );
   return {
     driverKind: usesOwnProvider ? (instance?.driverKind as string | undefined) : undefined,
     messages: messages.filter((message) => !message.streaming),
+    folders: [thread.worktreePath, project?.workspaceRoot].filter(
+      (folder): folder is string => typeof folder === "string" && folder !== "",
+    ),
   };
 });
+
+const inExcludedFolder = (folders: ReadonlyArray<string>, excluded: ReadonlyArray<string>) =>
+  folders.some((folder) => isInExcludedFolder(folder, excluded));
 
 const sendFailureOf = (error: unknown): SendFailure =>
   error instanceof SendError ? error.failure : { code: "network" };
@@ -96,19 +114,21 @@ const setThreadEnabled = Effect.fn("Donation.setThreadEnabled")(function* (input
   }
   // The server decides, so no client can turn donation on for a provider that rules it out.
   // A thread that cannot be read has no known provider, which is never collected either.
-  const driverKind = yield* readThread(input.threadId, ["assistant"], 1).pipe(
-    Effect.map((thread) => thread.driverKind),
+  const thread = yield* readThread(input.threadId, ["assistant"], 1).pipe(
     Effect.orElseSucceed(() => undefined),
   );
-  if (isCollectionExcluded(driverKind)) {
+  if (isCollectionExcluded(thread?.driverKind)) {
     return { ...donation.state(), refused: "provider-excluded" as const };
+  }
+  if (inExcludedFolder(thread?.folders ?? [], donation.excludedFolders())) {
+    return { ...donation.state(), refused: "folder-excluded" as const };
   }
   donation.setThreadEnabled(input.threadId, true);
   return donation.state();
 });
 
 const preview = Effect.fn("Donation.preview")(function* (threadId: ThreadId) {
-  const { driverKind, messages } = yield* readThread(
+  const { driverKind, messages, folders } = yield* readThread(
     threadId,
     ["user", "assistant"],
     PREVIEW_MESSAGE_LIMIT,
@@ -119,7 +139,11 @@ const preview = Effect.fn("Donation.preview")(function* (threadId: ThreadId) {
     messages,
     nowMs: yield* nowMs,
   });
-  return { rows, excluded: isCollectionExcluded(driverKind) };
+  return {
+    rows,
+    excluded: isCollectionExcluded(driverKind),
+    folderExcluded: inExcludedFolder(folders, (yield* store()).excludedFolders()),
+  };
 });
 
 /** Removes waiting items that must not leave: outdated consent, or a thread that no longer exists. */
@@ -156,6 +180,7 @@ const sendQueued = Effect.fn("Donation.sendQueued")(function* () {
     };
   }
   const now = DateTime.toDateUtc(yield* DateTime.now);
+  const items = donation.queue.list();
   // sendDue reports an unreachable server instead of throwing; unanswered items stay queued.
   const report = yield* Effect.promise(() =>
     Promise.resolve()
@@ -164,9 +189,11 @@ const sendQueued = Effect.fn("Donation.sendQueued")(function* () {
         sent: 0,
         duplicates: 0,
         rejected: [],
+        delivered: [],
         failure: sendFailureOf(error),
       })),
   );
+  donation.recordSent(items, report.delivered, now.getTime());
   return {
     ...donation.state(),
     sendReport: {
@@ -181,12 +208,14 @@ const sendQueued = Effect.fn("Donation.sendQueued")(function* () {
 });
 
 /**
- * Asks the collection server to delete every record this device sent, and removes what is still
- * waiting here. The queue is emptied even when the server cannot be reached.
+ * Asks the collection server to delete records this device sent. Without `recordIds` that is every
+ * record, and what is still waiting here is removed too, even when the server cannot be reached.
  */
-const withdrawSent = Effect.fn("Donation.withdrawSent")(function* () {
+const withdrawSent = Effect.fn("Donation.withdrawSent")(function* (
+  recordIds: ReadonlyArray<string> | undefined,
+) {
   const donation = yield* store();
-  const queueCleared = donation.clearQueue();
+  const queueCleared = recordIds === undefined ? donation.clearQueue() : 0;
   const endpoint = donation.endpoint();
   if (endpoint === null) {
     return {
@@ -201,9 +230,19 @@ const withdrawSent = Effect.fn("Donation.withdrawSent")(function* () {
   }
   const report = yield* Effect.promise(() =>
     Promise.resolve()
-      .then(() => withdraw(endpoint, donation.donorKey(endpoint)))
+      .then(() =>
+        withdraw(
+          endpoint,
+          donation.donorKey(endpoint),
+          recordIds === undefined ? undefined : [...recordIds],
+        ),
+      )
       .then(
-        (withdrawn) => ({ confirmed: true, withdrawn: withdrawn.length, queueCleared }),
+        (withdrawn) => {
+          // A record the server no longer has is gone either way; only a failed request keeps it.
+          donation.forgetSent(recordIds ?? "all");
+          return { confirmed: true, withdrawn: withdrawn.length, queueCleared };
+        },
         (error: unknown) => ({
           confirmed: false,
           withdrawn: 0,
@@ -213,6 +252,21 @@ const withdrawSent = Effect.fn("Donation.withdrawSent")(function* () {
       ),
   );
   return { ...donation.state(), withdrawReport: report };
+});
+
+/** Turns donation off for threads that work in an excluded folder, removing what they had waiting. */
+const turnOffExcludedThreads = Effect.fn("Donation.turnOffExcludedThreads")(function* (
+  donation: DonationStore,
+) {
+  const excluded = donation.excludedFolders();
+  for (const threadId of donation.state().enabledThreadIds) {
+    const folders = yield* readThread(threadId as ThreadId, ["assistant"], 1).pipe(
+      Effect.map((thread) => thread.folders),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
+    if (inExcludedFolder(folders, excluded)) donation.setThreadEnabled(threadId, false);
+  }
+  return donation.state();
 });
 
 export const readState = Effect.fn("Donation.readState")(function* (
@@ -243,6 +297,14 @@ export const runCommand = Effect.fn("Donation.runCommand")(function* (
     case "queue.remove":
       donation.removeQueueItem(command.id);
       return donation.state();
+    case "queue.approve":
+      donation.approveQueueItem(command.id);
+      return donation.state();
+    case "folders.set":
+      if (!donation.setExcludedFolders(command.folders)) {
+        return { ...donation.state(), refused: "folders-invalid" as const };
+      }
+      return yield* turnOffExcludedThreads(donation);
     case "endpoint.set":
       return donation.setEndpoint(command.endpoint)
         ? donation.state()
@@ -250,7 +312,7 @@ export const runCommand = Effect.fn("Donation.runCommand")(function* (
     case "queue.send":
       return yield* sendQueued();
     case "sent.withdraw":
-      return yield* withdrawSent();
+      return yield* withdrawSent(command.recordIds);
   }
 });
 
@@ -264,11 +326,12 @@ interface CaptureInput {
 const captureAccepted = Effect.fn("Donation.captureUserMessage")(function* (input: CaptureInput) {
   const donation = yield* store();
   if (!donation.isEnabled(input.threadId)) return;
-  const { driverKind, messages } = yield* readThread(
+  const { driverKind, messages, folders } = yield* readThread(
     input.threadId,
     ["assistant"],
     CAPTURE_MESSAGE_LIMIT,
   );
+  if (inExcludedFolder(folders, donation.excludedFolders())) return;
   donation.capture({
     threadId: input.threadId,
     messageId: input.messageId,

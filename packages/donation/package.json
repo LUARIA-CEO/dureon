@@ -15,7 +15,9 @@
   "scripts": {
     "test": "node --test \"src/*.test.ts\"",
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "collector": "node src/collector/main.ts"
+    "collector": "node src/collector/main.ts",
+    "deliver": "node src/collector/deliver.ts",
+    "eval:pii": "node src/eval/measurePii.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"
