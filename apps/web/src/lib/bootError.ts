@@ -1,8 +1,10 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
-const DOWNLOAD_URL = "https://t3.codes/download";
-const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
+// This fork has no download page or issue tracker of its own yet. Upstream's are not ours to
+// offer, so both stay empty and their links are left out.
+const DOWNLOAD_URL: string = "";
+const ISSUE_URL: string = "";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
@@ -154,13 +156,6 @@ function isRepeatFailure(now: number) {
   }
 }
 
-const icon = (paths: string) =>
-  `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const COPY_ICON = icon(
-  '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
-);
-const CHECK_ICON = icon('<path d="M20 6 9 17l-5-5"/>');
-
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   props: Partial<HTMLElementTagNameMap[K]> = {},
@@ -238,7 +233,7 @@ function mountUpdateButton(
           : undefined;
     run?.then(
       (result) => render(result.state),
-      (error: unknown) => console.warn("Could not update T3 Code.", error),
+      (error: unknown) => console.warn("Could not update Dureon.", error),
     );
   });
   // A pushed state is newer than the initial read, so the read must not overwrite it.
@@ -258,7 +253,7 @@ function mountUpdateButton(
 }
 
 export function showBootError(error: unknown) {
-  console.error("T3 Code failed to start.", error);
+  console.error("Dureon failed to start.", error);
   const bootShell = document.getElementById("boot-shell");
   if (!bootShell) return;
 
@@ -277,7 +272,7 @@ export function showBootError(error: unknown) {
   };
 
   const message = element("div", {}, [
-    element("h1", { textContent: "T3 Code failed to start" }),
+    element("h1", { textContent: "Dureon failed to start" }),
     element("p", {
       textContent: offline
         ? "This browser appears to be offline. Check the connection, then reload."
@@ -295,37 +290,6 @@ export function showBootError(error: unknown) {
   const update = element("button", { id: "boot-error-update", type: "button", hidden: true });
   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
   if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
-
-  const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
-  const copyCommand = element("button", {
-    className: "boot-error-icon",
-    type: "button",
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-    title: "Copy command",
-    innerHTML: COPY_ICON,
-  });
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-  copyCommand.setAttribute("aria-label", "Copy command");
-  copyCommand.addEventListener("click", () =>
-    copyText(
-      command,
-      () => {
-        copyCommand.innerHTML = CHECK_ICON;
-        copyCommand.title = "Copied";
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        copyCommand.setAttribute("aria-label", "Copied");
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        announce("Copied to clipboard.");
-      },
-      (hint) => {
-        copyCommand.textContent = hint;
-        copyCommand.title = hint;
-        copyCommand.setAttribute("aria-label", hint);
-        announce(COPY_BLOCKED);
-      },
-    ),
-  );
-  void resolveTriageCommand(bridge).then((value) => (command.textContent = value));
 
   let report = "(no error message)";
   try {
@@ -350,35 +314,28 @@ export function showBootError(error: unknown) {
     ),
   );
 
-  const issue = new URL(ISSUE_URL);
-  issue.searchParams.set("template", "bug_report.yml");
-  issue.searchParams.set("title", "T3 Code failed to start");
-  issue.searchParams.set("area", "apps/web");
-  issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
-  issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+  const issue = ISSUE_URL ? new URL(ISSUE_URL) : null;
+  issue?.searchParams.set("template", "bug_report.yml");
+  issue?.searchParams.set("title", "Dureon failed to start");
+  issue?.searchParams.set("area", "apps/web");
+  issue?.searchParams.set("version", `${environment.version} (${environment.channel})`);
+  issue?.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
   const link = (href: string, textContent: string) =>
     element("a", { href, textContent, target: "_blank", rel: "noreferrer" });
   const nightly = environment.channel === "nightly";
 
   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
     element("summary", { textContent: "More options if it keeps failing" }),
-    ...(bridge
+    ...(bridge && DOWNLOAD_URL
       ? [
           link(
             nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
             nightly
               ? "Download and reinstall the latest nightly build"
-              : "Download and reinstall T3 Code",
+              : "Download and reinstall Dureon",
           ),
         ]
       : []),
-    element("div", {}, [
-      element("p", {
-        textContent:
-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
-      }),
-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
-    ]),
     element("div", {}, [
       details,
       element("p", {
@@ -386,7 +343,7 @@ export function showBootError(error: unknown) {
       }),
       element("div", { id: "boot-error-report" }, [
         copyDetails,
-        link(issue.href, "File a bug report on GitHub"),
+        ...(issue ? [link(issue.href, "File a bug report on GitHub")] : []),
       ]),
     ]),
   ]);

@@ -12,7 +12,6 @@ import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {
@@ -21,14 +20,13 @@ function isValidRepositorySegment(value: string | undefined): value is string {
   );
 }
 
-function desktopReleaseRepositoryUrl(repository: string | undefined): string {
+/** Null without a configured repository: this fork has no releases page of its own to fall back to. */
+function desktopReleaseRepositoryUrl(repository: string | undefined): string | null {
   const configuredRepository = repository?.trim() ?? "";
   const [owner, name, ...extra] = configuredRepository.split("/");
-  const releaseRepository =
-    isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
-      ? configuredRepository
-      : DEFAULT_DESKTOP_RELEASE_REPOSITORY;
-  return `https://github.com/${releaseRepository}/releases`;
+  return isValidRepositorySegment(owner) && isValidRepositorySegment(name) && extra.length === 0
+    ? `https://github.com/${configuredRepository}/releases`
+    : null;
 }
 
 /** The download RPC can beat the updater's downloadedVersion event; fall back to the requested version. */
@@ -41,13 +39,14 @@ export function getDesktopUpdateReleaseUrl(
   repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
 ): string | null {
   const normalizedVersion = version?.trim();
-  if (!normalizedVersion) return null;
-  return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
+  const releasesUrl = desktopReleaseRepositoryUrl(repository);
+  if (!normalizedVersion || releasesUrl === null) return null;
+  return `${releasesUrl}/tag/v${encodeURIComponent(normalizedVersion)}`;
 }
 
 export function getDesktopUpdateReleaseHistoryUrl(
   repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
-): string {
+): string | null {
   return desktopReleaseRepositoryUrl(repository);
 }
 
@@ -93,20 +92,20 @@ export function getArm64IntelBuildWarningDescription(
   if (action === "download") {
     return resolve(
       msg(
-        "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
+        "This Mac has Apple Silicon, but Dureon is still running the Intel build under Rosetta. Download the available update to switch to the native Apple Silicon build.",
       ),
     );
   }
   if (action === "install") {
     return resolve(
       msg(
-        "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
+        "This Mac has Apple Silicon, but Dureon is still running the Intel build under Rosetta. Restart to install the downloaded Apple Silicon build.",
       ),
     );
   }
   return resolve(
     msg(
-      "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
+      "This Mac has Apple Silicon, but Dureon is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.",
     ),
   );
 }
@@ -207,13 +206,13 @@ export function getDesktopUpdateInstallConfirmationMessage(
   const version = state.downloadedVersion ?? state.availableVersion;
   return version
     ? resolve(
-        msg`Install update ${{ version }} and restart T3 Code?
+        msg`Install update ${{ version }} and restart Dureon?
 
 Any running tasks will be interrupted. Make sure you're ready before continuing.`,
       )
     : resolve(
         msg(
-          "Install update and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+          "Install update and restart Dureon?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
         ),
       );
 }

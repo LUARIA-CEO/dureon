@@ -188,7 +188,7 @@ describe("CodexAdapterV2 runtime policy", () => {
       }),
   );
 
-  it.effect("derives concrete Codex turn policies from every T3 runtime mode", () =>
+  it.effect("derives concrete Codex turn policies from every Dureon runtime mode", () =>
     Effect.gen(function* () {
       const build = (
         runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
@@ -686,7 +686,11 @@ function codexReplayPreamble(input: {
         id: 1,
         method: "initialize",
         params: {
-          clientInfo: { name: "T3 Code", title: "T3 Code", version: packageJson.version },
+          clientInfo: {
+            name: "Dureon",
+            title: "Dureon",
+            version: packageJson.version,
+          },
           capabilities: {
             experimentalApi: true,
             optOutNotificationMethods: ["turn/diff/updated"],
@@ -703,7 +707,7 @@ function codexReplayPreamble(input: {
       frame: {
         id: 1,
         result: {
-          userAgent: "T3 Code/0.156.1",
+          userAgent: "Dureon/0.156.1",
           codexHome: "/tmp/codex-home",
           platformFamily: "unix",
           platformOs: "macos",
@@ -1236,7 +1240,7 @@ describe("CodexAdapterV2 session initialize", () => {
               frame: {
                 id: 1,
                 result: {
-                  userAgent: "T3 Code/0.144.3 (Mac OS 15.5.0; x86_64) unknown (T3 Code; 0.1.5)",
+                  userAgent: "Dureon/0.144.3 (Mac OS 15.5.0; x86_64) unknown (Dureon; 0.1.5)",
                   codexHome: "/tmp/codex-home",
                   platformFamily: "unix",
                   platformOs: "macos",
@@ -1260,7 +1264,7 @@ describe("CodexAdapterV2 session initialize", () => {
       assert.instanceOf(failure.cause, ProviderSetupError);
       assert.equal(
         failure.cause.message,
-        "Codex 0.144.3 does not work with this T3 Code release. Update Codex to >=0.159.0, then retry.",
+        "Codex 0.144.3 does not work with this Dureon release. Update Codex to >=0.159.0, then retry.",
       );
     }).pipe(
       Effect.scoped,
@@ -1663,7 +1667,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     { serverName: "deploys", asked: true, expected: { own: false } },
     { serverName: "t3-code", asked: false, expected: { own: false } },
   ] as const)(
-    "shows an approval from $serverName (asked by T3 Code: $asked) as T3 Code's own: $expected.own",
+    "shows an approval from $serverName (asked by Dureon: $asked) as Dureon's own: $expected.own",
     ({ serverName, asked, expected }) =>
       Effect.gen(function* () {
         const nativeThreadId = "own-approval-thread";
@@ -1782,7 +1786,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   it.effect.each(["default"] as const)(
-    "shows what T3 Code's own tool asks to the person in a Full access turn (%s mode)",
+    "shows what Dureon's own tool asks to the person in a Full access turn (%s mode)",
     (interactionMode) =>
       Effect.gen(function* () {
         const nativeThreadId = "own-approval-full-access-thread";
@@ -1857,7 +1861,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const request = yield* Effect.raceFirst(
           Queue.take(pending),
           harness.firstTerminal.pipe(
-            Effect.andThen(Effect.die("T3 Code's own request was answered without the person")),
+            Effect.andThen(Effect.die("Dureon's own request was answered without the person")),
           ),
         );
         const card = harness.events.findLast(
@@ -3982,7 +3986,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
-  it.effect("preserves T3 context on the wire and restores it after compaction", () =>
+  it.effect("preserves Dureon context on the wire and restores it after compaction", () =>
     Effect.gen(function* () {
       const nativeThreadId = "context-thread";
       const nativeTurnId = "context-turn";
@@ -4123,7 +4127,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       assert.deepEqual(
         wireOrder,
         ["item/completed", "turn/completed", "thread/inject_items"],
-        "restored T3 context while the compacting native turn was still running",
+        "restored Dureon context while the compacting native turn was still running",
       );
     }).pipe(
       Effect.provide(
@@ -4138,7 +4142,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   // Codex 0.171 keeps additionalContext in the compacted history, so a restore sends it twice.
-  it.effect("does not restore T3 context that Codex kept through compaction", () =>
+  it.effect("does not restore Dureon context that Codex kept through compaction", () =>
     Effect.gen(function* () {
       const nativeThreadId = "kept-context-thread";
       const nativeTurnId = "kept-context-turn";
@@ -4157,7 +4161,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 frame: {
                   id: 1,
                   result: {
-                    userAgent: "T3 Code/0.171.0",
+                    userAgent: "Dureon/0.171.0",
                     codexHome: "/tmp/codex-home",
                     platformFamily: "unix",
                     platformOs: "macos",
@@ -4228,7 +4232,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       assert.notInclude(
         requested,
         "thread/inject_items",
-        "injected T3 context that Codex kept in its compacted history",
+        "injected Dureon context that Codex kept in its compacted history",
       );
     }).pipe(
       Effect.provide(
@@ -4362,7 +4366,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   item: {
                     type: itemType,
                     id,
-                    ...(itemType === "webSearch" ? { query: "T3 Code", action: null } : {}),
+                    ...(itemType === "webSearch" ? { query: "Dureon", action: null } : {}),
                   },
                   ...timestamps,
                 },
@@ -4449,7 +4453,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.equal(unfinished[0]?.id, unfinished[1]?.id);
         assert.deepEqual(unfinished[1]?.startedAt, DateTime.makeUnsafe(1782622443000));
         if (unfinished[1]?.type === "web_search") {
-          assert.deepEqual(unfinished[1].patterns, ["T3 Code"]);
+          assert.deepEqual(unfinished[1].patterns, ["Dureon"]);
           assert.deepEqual(
             harness.events.flatMap((event) =>
               event.type === "node.updated" &&

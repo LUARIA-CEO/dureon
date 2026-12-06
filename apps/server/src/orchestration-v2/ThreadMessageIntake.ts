@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
+import * as Donation from "../donation/Donation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
@@ -271,6 +272,16 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             event.type === "message.updated" ? event.payload.attachments : [],
           ),
         ),
+      ),
+      // Donation is opt-in per thread; a guest's text is not the owner's to donate.
+      Effect.tap(() =>
+        command.type === "message.dispatch" && command.guestMessageId === undefined
+          ? Donation.captureUserMessage({
+              threadId: command.threadId,
+              text: command.text,
+              pastedRanges: command.pastedRanges ?? [],
+            })
+          : Effect.void,
       ),
       Effect.tapError((error) =>
         dispatchWasNotAccepted(error)

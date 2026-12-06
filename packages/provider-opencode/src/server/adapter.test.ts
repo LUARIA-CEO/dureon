@@ -829,7 +829,7 @@ describe("OpenCodeAdapterV2", () => {
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
   );
 
-  it.effect("adds the user's MCP servers only to an OpenCode server T3 started", () =>
+  it.effect("adds the user's MCP servers only to an OpenCode server Dureon started", () =>
     Effect.gen(function* () {
       const register = Effect.fn("register")(function* (suffix: string, owned: boolean) {
         const added: string[] = [];

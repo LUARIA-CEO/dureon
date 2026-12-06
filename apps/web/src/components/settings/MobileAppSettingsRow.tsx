@@ -7,25 +7,28 @@ import { QRCodeSvg } from "../ui/qr-code";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
+// This fork has no store listing of its own. Upstream's are not ours to offer, so the addresses
+// stay empty and the row is hidden until one is filled in.
 const stores = [
   {
     label: msg("iPhone and iPad"),
     store: "App Store",
-    url: "https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824",
+    url: "",
     Icon: AppleIcon,
   },
   {
     label: "Android",
     store: "Google Play",
-    url: "https://play.google.com/store/apps/details?id=com.t3tools.t3code",
+    url: "",
     Icon: AndroidIcon,
   },
-];
+].filter((entry) => entry.url !== "");
 
 export function MobileAppSettingsRow() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
+  if (stores.length === 0) return null;
   return (
     <SettingsRow
       {...searchableSetting("mobile-app")}

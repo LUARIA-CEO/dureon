@@ -33,14 +33,14 @@ export function firstManagedDenial(
   return undefined;
 }
 
-/** What usage-data notices say when the policy turns product analytics off. */
-export function managedTelemetryOffMessage(
+/** The usage-data notice: the policy turning it off, or this fork's default of sending none. */
+export function usageDataNotice(
   policy: ManagedPolicySummary | undefined,
   resolve: MessageResolver = m,
-): string | undefined {
+): string {
   return policy?.limits?.telemetry === false
     ? resolve(msg`${{ organization: policy.organization }} turned off product usage data.`)
-    : undefined;
+    : resolve(msg("Dureon sends no product usage data by default."));
 }
 
 export interface ManagedInstanceLocks {

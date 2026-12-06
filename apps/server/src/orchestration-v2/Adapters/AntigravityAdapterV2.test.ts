@@ -846,11 +846,11 @@ describe("AntigravityAdapterV2 silent prompts", () => {
                       sessionId: "mock-session-1",
                       update: {
                         sessionUpdate: "agent_message_chunk",
-                        content: { type: "text", text: "The README describes T3 Code." },
+                        content: { type: "text", text: "The README describes Dureon." },
                       },
                     }),
                   );
-                  appendStep(15, 3, "The README describes T3 Code.");
+                  appendStep(15, 3, "The README describes Dureon.");
                   yield* Deferred.succeed(replied, undefined);
                   return yield* Fiber.join(fiber);
                 }),
@@ -1282,7 +1282,7 @@ describe("AntigravityAdapterV2 html_render pages", () => {
   );
 
   it.effect(
-    "recovers T3 MCP tool results across omitted outputs, replays, errors, and turn boundaries",
+    "recovers Dureon MCP tool results across omitted outputs, replays, errors, and turn boundaries",
     () =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -3869,7 +3869,7 @@ describe("AntigravityAdapterV2 executed model", () => {
             type: "PLANNER_RESPONSE",
             status: "DONE",
             model: "gemini-test-high",
-            content: "T3 READY",
+            content: "Dureon READY",
           },
         ]
           .map((line) => JSON.stringify(line))

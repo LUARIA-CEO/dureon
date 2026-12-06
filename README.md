@@ -1,121 +1,128 @@
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
-</p>
+# 두레온 (Dureon)
 
-<h1 align="center">T3 Code</h1>
+**An unofficial fork based on the T3 Code source code.** This project is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. "T3 Code" is a trademark of T3 Tools, Inc.; see [TRADEMARK.md](./TRADEMARK.md). The source code is used under the [MIT License](./LICENSE), whose copyright notice is kept unchanged.
 
-<p align="center">The open-source control plane for coding agents.</p>
+여러 AI 코딩 에이전트(Codex, Claude Code 등)를 이 컴퓨터에서 한 화면으로 쓰고, 원하는 사람만 대화별로 "직접 쓴 글"을 기부할 수 있게 만든 포크다.
 
-<p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
-</p>
+## 원본과 다른 점
 
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
-</p>
+- **데이터 기부**: 대화마다 켜고 끄는 기부 기능. 기본값은 꺼짐이다. 켜면 그 뒤로 직접 쓴 지시만 기기에서 정제해 전송 대기에 넣는다. AI 답변, 생성 코드, 도구 실행 결과는 넣지 않는다. 이미 보낸 것은 설정 → 데이터 기부의 "모두 철회"로 수집 서버에 삭제를 요청한다. 처리 엔진은 `packages/donation`, 서버 연결부는 `apps/server/src/donation`에 있다.
+- **로컬 전용**: 이 컴퓨터(127.0.0.1)에서만 열린다. 원격 접속(LAN, Tailscale, 릴레이, 페어링 링크), 사용 통계, 업데이트를 막는 제한이 빌드된 앱에 기본으로 들어 있어서(`packages/shared/src/managedPolicyFile.ts`의 `BUILT_IN_POLICY`) 설치 방법과 무관하게 적용되고, 환경 변수로 끌 수 없다. 컴퓨터 관리자가 관리 정책을 따로 배포하면 그 정책이 이 기본값을 대신한다. 소스에서 바로 실행할 때(`vp run dev`, 테스트)는 원본처럼 제한이 없다. 빌드된 서버에서는 `t3 policy show`로 확인할 수 있다.
+- **별도 데이터 폴더**: `~/.donation-client`를 쓴다. 원본 프로그램의 데이터를 열지 않는다.
+- **데스크톱 앱 식별자 분리**: 앱 ID는 `app.donationclient.desktop`, Windows 설치 폴더와 업데이트 캐시 이름은 `donation-client`, 브라우저 프로필 폴더는 `%APPDATA%\donation-client`다. 원본 T3 Code가 깔린 컴퓨터에 함께 설치해도 원본을 덮어쓰거나 프로필을 같이 쓰지 않는다. 원본 프로필에서 자격 증명 키와 로컬 저장소를 가져오던 기능은 뺐다. 운영체제에 등록되는 나머지 이름도 나눴다. 앱 링크 주소는 `donation-client://`(개발 빌드는 `donation-client-dev://`), 관리 정책 위치는 Windows `HKLM\SOFTWARE\Policies\DonationClient`와 macOS `/Library/Managed Preferences/app.donationclient.desktop.plist`, `t3 service install`이 등록하는 백그라운드 서비스 이름은 `donation-client`(systemd), `app.donationclient.desktop.service`(launchd), `donation-client-<도메인>-<사용자>`(Windows 작업 스케줄러)다. Linux에서는 데스크톱 항목이 `app.donationclient.DonationClient`, 실행 파일이 `donation-client`, 화면 캡처용 GNOME 확장이 `snap-shot@donationclient.app`이다. 그래서 원본용으로 배포된 관리 정책은 이 앱에 적용되지 않고, 원본의 링크나 서비스를 가로채지도 않는다. 이 식별자들은 이름과 무관한 고정값이고, 첫 배포 뒤에는 바꾸면 안 된다(업데이트와 이용자 데이터가 끊긴다).
+- **원본 모바일 앱과의 연결 선언 제거**: 웹 화면과 함께 배포되는 `.well-known/apple-app-site-association.json`과 `assetlinks.json`은 원본의 iOS·Android 앱이 그 사이트의 링크를 열도록 허용하는 선언이었다. 빈 선언으로 바꿨다. 스택 PR을 다시 쌓을 때 쓰는 커밋 작성자 주소도 원본 도메인에서 `noreply@donation-client.invalid`로 바꿨다.
+- **`t3` 명령을 자동으로 설치하지 않음**: 원본 데스크톱 앱은 첫 실행 때 `t3` 명령을 사용자 PATH에 넣는다. 이 포크는 명령 이름이 원본과 같아서 자동으로 넣지 않고, 설정에서 설치를 누를 때만 넣는다.
+- **수집 제외**: xAI 에이전트의 대화는 기부를 켜도 수집하지 않는다.
+- **사용 통계 꺼짐**: 원본은 사용 통계를 원본 회사 서버로 보내는 것이 기본값이다. 이 포크는 기본값이 꺼짐이고, 기본 내장 제한에서도 꺼 둔다. 전송처 기본값(원본 회사의 주소와 키)도 비웠다. 그래서 소스 실행에서 켜더라도 `T3CODE_TELEMETRY_HOST`와 `T3CODE_TELEMETRY_KEY`를 직접 지정하지 않으면 아무것도 나가지 않는다.
+- **원본 쪽 자동 접속 없음**: 모델 목록은 빌드에 들어 있는 것만 쓰고 원본 저장소에서 받아오지 않는다. 원본 저장소에 별을 줬는지 묻는 기능은 뺐다.
+- **업데이트 꺼짐**: 이 포크는 아직 자체 릴리스가 없다. 릴리스 기본 주소를 접속되지 않는 주소(`releases.invalid`)로 바꿔, 업데이트를 눌러도 원본 빌드가 설치되지 않는다. 기본 내장 제한에서도 업데이트를 꺼 둔다. 자체 릴리스가 생기면 정책의 `limits.updates.feedUrl`이나 `T3CODE_RELEASE_BASE_URL`로 연결한다.
+- **화면에서 뺀 기능**: 원본 저장소에 이슈를 올리는 triage와 원본 npm 패키지 조회는 화면에 나오지 않는다.
+- **원본 사이트로 가는 링크 없음**: 개인정보 처리방침, 릴리스 페이지, 사용 설명서 링크는 주소가 비어 있으면 화면에 나오지 않는다. 주소는 각각 `apps/web/src/legalLinks.ts`, `T3CODE_DESKTOP_UPDATE_REPOSITORY`(웹)와 `apps/desktop/src/app/DesktopStartupRecovery.ts`의 `RELEASES_URL`, 해당 화면 파일의 상수에 넣는다. 시작 화면과 설정의 사용 통계 안내는 "기본적으로 보내지 않는다"로 바꿨다.
+- **호스팅 앱 주소**: 원본의 호스팅 앱 주소 대신 접속되지 않는 주소(`app.invalid`)를 기본값으로 쓴다(`packages/shared/src/connectAuth.ts`). 그래서 복사한 스레드 링크는 앱 밖에서 열어도 원본 사이트로 가지 않고, 앱 안에서는 그대로 스레드 참조로 읽힌다. 프롬프트 링크는 본문이 주소에 들어가므로 `VITE_HOSTED_APP_URL`을 자체 주소로 지정한 빌드에서만 만든다.
+- **빌드된 앱에는 `t3 triage` 없음**: 이 명령은 원본 저장소의 소스와 지침을 받아 오고 원본에 이슈를 올리도록 돼 있다. 빌드된 서버에서는 실행하면 사용할 수 없다고 나오고, 시작 오류 화면에서도 이 명령 안내를 뺐다. 소스 실행에는 원본 그대로 남아 있다.
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+## 하지 않는 것
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+- 로그인 정보, 토큰, API 키를 수집하거나 중개하지 않는다. 에이전트의 로그인은 원본과 같이 각 에이전트가 맡는다.
+- 모델 요청을 우리 서버로 중계하지 않는다.
 
-## What you get
+## 이름 바꾸기
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+이름은 아직 확정이 아니다. 지금 들어 있는 이름은 `brand.json`에 있고, 아래 명령 한 번으로 화면 문구, 번역 카탈로그, 설치 정보까지 함께 바뀐다.
 
-## Install
-
-### Desktop app
-
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
-
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
-
-### Command line
-
-This installs the `t3` command. Run `t3` to start the server and open the web app.
-
-```bash
-curl -fsSL https://t3.codes/install.sh | sh
+```sh
+node scripts/set-brand.ts                                     # 지금 이름 보기
+node scripts/set-brand.ts --name "Dureon" --name-ko "두레온"  # 이름 바꾸기
+node scripts/set-brand.ts --clear                             # 이름 비우기(중립 표기로 되돌림)
 ```
 
-On Windows, in PowerShell:
+- 바꾼 뒤에는 타입 검사와 테스트를 다시 돌린다.
+- 데이터 폴더(`~/.donation-client`)와 정책 파일 경로는 이름과 무관한 고정 식별자다. 이름을 바꿔도 이용자 데이터 위치가 달라지지 않게 하려는 것이다.
+- 로고는 글자가 없는 표식이라 이름을 바꿔도 다시 그릴 필요가 없다.
 
-```powershell
-irm https://t3.codes/install.ps1 | iex
+## Windows 설치 파일 만들기
+
+2026-12-06에 이 저장소에서 `release/Dureon-0.1.14-x64.exe`(219,339,857바이트, 서명 없음)를 만들었다. SHA-256은 `8A7EF3D76E98A83AD0D58395201FB3E49BFBBD0A2B0DA9A6DFDC6B6F9CB092DE`이다. 서명하거나 다시 빌드하면 값이 바뀐다.
+
+이 설치 파일을 Windows 11 PC에 실제로 설치해서 확인한 것:
+
+- 무인 설치(`/S`), 덮어쓰기 설치, 제거. 사용자 단위로 `%LOCALAPPDATA%\Programs\donation-client`에 들어가고, 시작 메뉴와 바탕 화면에 바로가기가 생긴다. 사용자 PATH는 바뀌지 않는다.
+- 제거하면 설치 폴더, 바로가기, 제거 항목, `donation-client://` 링크 등록이 지워진다. 데이터 폴더(`~/.donation-client`)와 브라우저 프로필(`%APPDATA%\donation-client`), 업데이트 캐시(`%LOCALAPPDATA%\donation-client-updater`)는 남는다. 데이터 폴더에 기부자 키가 있어서 일부러 남긴다.
+- 한국어 Windows에서 한국어 화면으로 시작하고, 데이터가 `~/.donation-client`에 쌓인다.
+- Codex 대화로 기부 흐름 전체: 기부 켜기, 내 대화로 보여 주는 동의 화면, AI 답변 제외, 전화번호·이메일 치환, 전송 대기 목록 확인과 삭제, 보내기, 수집 서버 저장, 모두 철회와 서버 본문 삭제. 이때 24시간 대기는 `state.json`의 `holdMs`를 0으로 둔 시험용 데이터 폴더로 건너뛰었고, 수집 서버는 `packages/donation/src/collector/main.ts`를 같은 PC에서 띄웠다.
+- Antigravity 제공자를 추가하면 앱이 런타임을 내려받아 `~/.donation-client/tools/antigravity-acp` 아래에 설치한다. 내려받은 실행 파일의 서명이 Google LLC로 유효한 것까지 확인했다.
+
+확인하지 못한 것: Claude Code와 Antigravity 대화의 기부 흐름(둘 다 이 PC에서 로그인 전이다), 서명된 설치 파일, 다른 Windows 버전.
+
+화면 기록은 `release/verify/`에 있다. `consent.png` 말고는 시험한 PC의 이름이 찍혀 있으니 밖에 쓰지 않는다.
+
+필요한 것: Rust(`x86_64-pc-windows-msvc` 대상), Python 3, Visual Studio Build Tools(C++ 도구와 Windows SDK), 그리고 PATH에 `vp`와 `pnpm`. 빌드 중에 electron-builder가 NSIS와 7zip을 자기 캐시(`%LOCALAPPDATA%\electron-builder\Cache`)로 내려받는다.
+
+```sh
+cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=true node scripts/build-desktop-artifact.ts --platform win --target nsis --arch x64
 ```
 
-To try it once without an install, run `npx t3@latest`.
+- 첫 줄은 리소스 모니터를 먼저 빌드한다. 둘째 줄의 환경 변수는 그 결과를 재사용하게 한다. 이 변수 없이 돌리면 스크립트가 Visual Studio의 Spectre 라이브러리 구성 요소까지 요구하는데, 이 빌드에는 없어도 됐다.
+- 결과는 `release/`에 나온다. 설치하면 `%LOCALAPPDATA%\Programs\donation-client`에 들어간다.
+- 패키징 결과의 파일 수 한도(`WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT`)를 80에서 160으로 올렸다. 원본 최신 커밋이 추가한 서버 컴파일 캐시가 파일 46개를 더해 원본 한도로는 검증에서 멈춘다.
+- 서명이 없어서 내려받아 실행하면 Windows SmartScreen 경고가 뜬다. 배포하려면 코드 서명 인증서가 필요하다(`--signed`, Azure Trusted Signing 설정).
 
-### Phone
+## macOS 설치 파일 만들기
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+macOS용 설치 파일(`.dmg`)은 아직 만들어 보지 못했다. 이 저장소 작업은 Windows PC에서 했고, macOS 빌드는 macOS에서만 된다. 아이콘을 바꾸는 `sips`와 `iconutil`, 받아쓰기 도우미를 컴파일하는 Xcode 26 이상이 필요하기 때문이다. 앱 이름, 앱 ID, 링크 주소, 설치 화면 문구는 macOS 쪽도 이미 이 포크 것으로 바뀌어 있다.
 
-### Sign in to an agent
+만드는 방법은 두 가지다.
 
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+**Mac에서 직접 만들기.** Xcode 26 이상(명령줄 도구 포함), Rust, PATH에 `vp`와 `pnpm`이 필요하다.
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+vp install
+vp run dist:desktop:dmg:arm64   # Apple 실리콘 Mac용
+vp run dist:desktop:dmg:x64     # Intel Mac용
+```
 
-## "Wait, what are you selling me?"
+결과는 `release/Dureon-<버전>-arm64.dmg`와 `release/Dureon-<버전>-x64.dmg`다.
 
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
+**Mac 없이 만들기.** `.github/workflows/dureon-desktop.yml`이 GitHub의 macOS 러너에서 같은 빌드를 돌린다. 이 저장소를 자체 GitHub 저장소에 올린 뒤 Actions → "Dureon desktop build" → Run workflow를 누르면 macOS arm64, macOS x64, Windows x64 설치 파일과 SHA-256 값이 실행 결과의 Artifacts에 14일 동안 남는다. 아무 데도 게시하지 않는다.
 
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+- 이 워크플로는 아직 한 번도 돌려 보지 못했다. 처음 돌릴 때 고칠 곳이 나올 수 있다.
+- 특허 출원 전에는 저장소를 비공개로 둔다. 비공개 저장소에서 macOS 러너는 사용 시간만큼 요금이 붙는다. 금액은 GitHub 요금표에서 확인한다.
+- 원본에서 온 다른 워크플로는 원본 회사의 러너(`blacksmith-*`)를 지정하고 있어서 자체 저장소에서는 실행되지 않는다. 저장소 설정에서 꺼 두는 편이 깔끔하다.
 
-## Documentation
+**서명과 공증.** 서명하지 않은 앱은 내려받은 Mac에서 바로 열리지 않는다. macOS가 실행을 막고, 이용자가 시스템 설정 → 개인정보 보호 및 보안에서 "그래도 열기"를 눌러야 한다. 배포하려면 Apple Developer Program(연 99달러)에 가입해 Developer ID Application 인증서와 App Store Connect API 키를 받아야 한다. 저장소 Secrets에 아래 다섯 값을 넣으면 워크플로가 서명과 공증까지 한다.
 
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
+| Secret             | 값                                     |
+| ------------------ | -------------------------------------- |
+| `CSC_LINK`         | 인증서(`.p12`)를 base64로 바꾼 문자열  |
+| `CSC_KEY_PASSWORD` | 인증서를 내보낼 때 정한 암호           |
+| `APPLE_API_KEY`    | App Store Connect API 키(`.p8`)의 내용 |
+| `APPLE_API_KEY_ID` | 그 키의 ID                             |
+| `APPLE_API_ISSUER` | 그 키의 발급자 ID                      |
 
-[All docs](./docs/README.md) has the full list.
+원본은 서명 빌드에 원격 접속용 passkey 프로비저닝 프로필을 반드시 요구한다. 이 포크는 원격 접속이 없어서, 그 값이 하나도 없으면 passkey 없이 서명하도록 바꿨다(`scripts/build-desktop-artifact.ts`의 `hasMacPasskeySigningInputs`). 서명된 macOS 빌드는 아직 만들어 보지 못했다.
 
-## Contributing
+**첫 macOS 빌드에서 확인할 것.** Windows에서 확인한 항목을 그대로 다시 본다.
 
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+- 한국어 macOS에서 한국어 화면으로 시작하고 데이터가 `~/.donation-client`에 쌓이는지.
+- Codex 대화로 기부 흐름 전체(켜기, 동의 화면, AI 답변 제외, 개인정보 치환, 전송 대기, 보내기, 모두 철회).
+- `donation-client://` 링크가 이 앱으로 열리는지, 원본 T3 Code가 깔린 Mac에서 서로 덮어쓰지 않는지.
+- 아이콘과 설치 화면(DMG 창)의 모양.
+- 받아쓰기 도우미는 macOS 26 이상에서만 동작한다. 그보다 낮은 macOS에서 앱이 뜨는지 따로 본다.
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+## 아직 바꾸지 못한 것
 
-## License
+- 아이콘은 모두 하트 표식으로 바꿨다. macOS용 `.icns`는 저장소에 없고 macOS 빌드가 `*-macos-1024.png`에서 만든다. 다만 PNG는 Icon Composer 프로젝트에서 내보낸 것이 아니라 직접 그린 것이라, macOS에서 `vp run icons:check`는 맞지 않는다고 나올 수 있다.
+- 모바일 앱(`apps/mobile`, `apps/mobile-nitro`), 마케팅 사이트(`apps/marketing`), `docs/`의 원본 브랜드. 이 포크는 이 부분을 배포하지 않는다.
+- 개인정보 처리방침: 초안이 [PRIVACY.md](./PRIVACY.md)에 있다. 운영자 정보, 보유 기간, 제공받는 자 같은 빈칸을 채우고 변호사 검토를 거쳐 게시한 뒤 주소를 `apps/web/src/legalLinks.ts`에 넣는다. 그 전까지 화면에는 링크 없이 안내 문구만 나온다.
+- 배포 전에 채워야 하는 그 밖의 주소: 릴리스 페이지, 사용 설명서.
+- macOS·Linux 빌드는 이 저장소에서 만들어 보지 못했다(Windows PC에서 작업했다). macOS는 위 "macOS 설치 파일 만들기"대로 만든다. 식별자는 테스트가 덮는 범위까지 바꿨다. Linux 화면 캡처 도우미 가운데 Rust로 된 두 개(`native/kde-snap-shot`, `native/hyprland-snap-shot`)는 Windows에서 `cargo check --locked --tests --target x86_64-unknown-linux-gnu`로 컴파일 검사만 통과시켰고, GNOME 확장(`apps/desktop/gnome-extension`)은 자체 단위 테스트만 돌렸다. 어느 것도 실제 Linux 데스크톱에서 실행해 보지는 못했다. macOS나 Linux 빌드를 내기 전에 해당 운영체제에서 빌드와 테스트를 돌려야 한다. `packaging/aur`의 Arch 패키지 정의는 원본 것 그대로이고 쓰지 않는다.
+- 명령줄 이름은 원본과 같은 `t3`이다. 그래서 자동으로 PATH에 넣지 않는다. 환경 변수 이름(`T3CODE_*`), 앱 제어용 파이프 이름, 사용자 에이전트 문자열 같은 내부 이름도 원본 것 그대로다. 이 이름들은 운영체제에 등록되지 않거나 데이터 폴더별로 따로 만들어진다.
+- 설치 프로그램의 게시자 표시는 임시로 `Dureon`이다(`scripts/build-desktop-artifact.ts`의 `author`). 운영자 이름으로 바꾸고 코드 서명을 해야 Windows가 "알 수 없는 게시자" 경고를 띄우지 않는다.
+- 원격 접속(T3 Connect) 화면에 남은 원본 주소: 문제 해결 문서 링크와 원본 계정 페이지 안내. 원격 접속이 잠겨 있어 이 화면은 열리지 않는다. 원본 설치 스크립트 주소와 원본 npm 패키지를 실행하게 하는 안내(`npx t3@<버전>`, `npx t3@latest`, `sudo npx t3 browser setup`)는 뺐다.
+- 자체 호스팅 앱이 생기면 `VITE_HOSTED_APP_URL`(웹)과 `T3CODE_HOSTED_APP_URL`(서버)로 지정한다. 그 전까지 복사한 스레드 링크는 앱 안에서만 쓸모가 있다.
+- `t3 triage`의 지침 문서(`apps/server/src/triage/triagePrompt.ts`)는 원본 저장소 기준 그대로다. 자체 저장소가 생기면 지침을 고쳐 쓰고 빌드에서 다시 켠다.
+- 원격 접속(T3 Connect)은 빌드 값이 비어 있어 동작하지 않고 기본 내장 제한으로도 잠겨 있다. `.env.example`의 원본 값은 주석 처리했다. `.env`를 만들 때 원본 값을 넣지 않는다.
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
-
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+원본 README는 [docs/UPSTREAM_README.md](./docs/UPSTREAM_README.md)에 그대로 두었다.

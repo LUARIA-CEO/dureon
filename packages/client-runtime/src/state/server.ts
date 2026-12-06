@@ -1625,6 +1625,7 @@ export function createServerEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.runId]),
   };
   const workflowDefinitionScheduler = createAtomCommandScheduler();
+  const donationScheduler = createAtomCommandScheduler();
   const workflowDefinitionConcurrency = {
     mode: "serial" as const,
     key: ({ environmentId, input }: { environmentId: EnvironmentId; input: { name: string } }) =>
@@ -1634,6 +1635,13 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
   }) => welcomeFamily(target.environmentId);
+  // One donation state is read per thread and once without; a command changes all of them.
+  const donationRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:donation-revision:${environmentId}`),
+    ),
+  );
   const updateSettings = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:server:update-settings",
     tag: WS_METHODS.serverUpdateSettings,
@@ -1652,6 +1660,22 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    /** Consent, donating threads and the outbound queue; with a thread, what it would send. */
+    donationState: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:donation-state",
+      tag: WS_METHODS.donationGetState,
+      refreshTrigger: ({ environmentId }) => donationRevision(environmentId),
+    }),
+    donationCommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:donation-command",
+      tag: WS_METHODS.donationCommand,
+      scheduler: donationScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+      onSettled: (target, registry) =>
+        Effect.sync(() =>
+          registry.update(donationRevision(target.environmentId), (count) => count + 1),
+        ),
     }),
     databaseStorage,
     databaseCompactionRecommendations,

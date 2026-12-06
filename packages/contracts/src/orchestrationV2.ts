@@ -3771,6 +3771,10 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     messageId: MessageId,
     text: Schema.String,
+    /** Character ranges of `text` the person pasted rather than typed. Donation leaves them out. */
+    pastedRanges: Schema.optional(
+      Schema.Array(Schema.Struct({ start: NonNegativeInt, length: NonNegativeInt })),
+    ),
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
     titleSeed: Schema.optional(TrimmedNonEmptyString),

@@ -302,7 +302,8 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".t3");
+    // This fork keeps its own home so it never opens another install's database.
+    return join(yield* HostProcess.HomeDirectory, ".donation-client");
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });

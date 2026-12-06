@@ -161,6 +161,7 @@ import {
   type ComposerAttachmentInsertion,
 } from "./composerAttachmentInsertion";
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
+import { recordComposerPaste } from "./donation/pasteTracker";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export interface ComposerPromptEditorHandle {
@@ -1252,6 +1253,7 @@ function ComposerPromptEditorTiptapInner(
   ): boolean => {
     const { text: pastedText } = paste;
     if (!pastedText) return false;
+    recordComposerPaste(pastedText);
     const onNewLine = newLineAt !== undefined;
     // Paste verbatim inside fences; markdown parsing would split blocks and create unsupported chips.
     if (!onNewLine && isInCodeBlock(view)) {

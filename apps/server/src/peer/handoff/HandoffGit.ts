@@ -164,9 +164,9 @@ export class HandoffGit extends Context.Service<
 >()("t3/peer/handoff/HandoffGit") {}
 
 const IDENTITY = {
-  GIT_AUTHOR_NAME: "T3 Code",
+  GIT_AUTHOR_NAME: "Dureon",
   GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-  GIT_COMMITTER_NAME: "T3 Code",
+  GIT_COMMITTER_NAME: "Dureon",
   GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
 };
 
@@ -928,7 +928,7 @@ const make = Effect.gen(function* () {
           "-p",
           tip,
           "-m",
-          `T3 Code handoff ${input.handoffId}`,
+          `Dureon handoff ${input.handoffId}`,
         ],
         { env },
       )).stdout.trim();

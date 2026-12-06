@@ -7,7 +7,9 @@ const CONNECT_LOOPBACK_CALLBACK_PATH = "/callback";
 
 const CONNECT_AUTHORIZE_PATH = "/connect";
 
-export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
+// This fork hosts no web app yet. `.invalid` never resolves (RFC 2606), so a copied thread link
+// opens nothing instead of upstream's site; inside the app the link is still read as a reference.
+export const DEFAULT_HOSTED_APP_URL = "https://app.invalid";
 
 export const CONNECT_OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
 

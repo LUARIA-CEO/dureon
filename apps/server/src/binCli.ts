@@ -15,6 +15,7 @@ import { authCommand } from "./cli/auth.ts";
 import { environmentCommand } from "./cli/environment.ts";
 import { appCommand } from "./cli/app.ts";
 import { browserCommand } from "./cli/browser.ts";
+import { isBuiltBundle } from "./config.ts";
 import { pairCommand } from "./cli/pair.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
@@ -46,7 +47,7 @@ import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
 const connectPublicConfigMissingMessage =
-  "T3 Connect commands are unavailable: this build is missing T3 Connect public configuration.";
+  "Remote access commands are unavailable: this build is missing remote access public configuration.";
 
 class ConnectPublicConfigMissingError extends CliError.UserError {
   override get message() {
@@ -57,7 +58,7 @@ class ConnectPublicConfigMissingError extends CliError.UserError {
 const connectUnavailableCommand = Command.make("connect", {
   command: Argument.String("command").pipe(Argument.variadic),
 }).pipe(
-  Command.withDescription("T3 Connect is unavailable in builds without public configuration."),
+  Command.withDescription("Remote access is unavailable in builds without public configuration."),
   Command.unlisted,
   Command.withHandler(() =>
     Effect.fail(
@@ -69,10 +70,36 @@ const connectUnavailableCommand = Command.make("connect", {
   ),
 );
 
+const triageUnavailableMessage =
+  "Triage is unavailable in this build: it reads upstream's repository and files issues there.";
+
+class TriageUnavailableError extends CliError.UserError {
+  override get message() {
+    return triageUnavailableMessage;
+  }
+}
+
+// A bundle of this fork leaves triage out until the fork has a repository of its own. The source
+// tree keeps upstream's command.
+const triageUnavailableCommand = Command.make("triage", {
+  command: Argument.String("command").pipe(Argument.variadic),
+}).pipe(
+  Command.withDescription(triageUnavailableMessage),
+  Command.unlisted,
+  Command.withHandler(() =>
+    Effect.fail(
+      new CliError.ShowHelp({
+        commandPath: ["t3", "triage"],
+        errors: [new TriageUnavailableError({ cause: triageUnavailableMessage })],
+      }),
+    ),
+  ),
+);
+
 export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
   Command.make("t3", { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
+      "Run Dureon in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([
@@ -116,7 +143,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       traceCommand,
       doctorCommand,
       policyCommand,
-      triageCommand,
+      isBuiltBundle ? triageUnavailableCommand : triageCommand,
       cloudEnabled ? connectCommand : connectUnavailableCommand,
     ]),
   );

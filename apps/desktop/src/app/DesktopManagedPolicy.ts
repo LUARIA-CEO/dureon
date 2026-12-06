@@ -6,6 +6,7 @@
  */
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
 import {
+  BUILT_IN_POLICY,
   layerWindowsRegistry,
   ManagedPolicyFileError,
   readManagedPolicy,
@@ -34,9 +35,11 @@ export class DesktopManagedPolicy extends Context.Service<
 export const layer = Layer.effect(
   DesktopManagedPolicy,
   Effect.gen(function* () {
-    const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+    const { platform, isPackaged } = yield* DesktopEnvironment.DesktopEnvironment;
     const read = yield* Effect.cached(
       readManagedPolicy(platform).pipe(
+        // A packaged app with no deployed policy runs under the fork's own limits.
+        Effect.map((found) => found ?? (isPackaged ? BUILT_IN_POLICY : undefined)),
         Effect.provideService(FileSystem.FileSystem, yield* FileSystem.FileSystem),
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,

@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  BUILT_IN_POLICY,
   ManagedPolicyFileError,
   managedPolicyPath,
   layerWindowsRegistry,
@@ -25,7 +26,7 @@ import {
   readManagedPolicyFile,
 } from "@t3tools/shared/managedPolicyFile";
 
-import { telemetryChannel } from "../config.ts";
+import { isBuiltBundle } from "../config.ts";
 import * as ManagedLimits from "./managedLimits.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 import * as ManagedSettings from "./managedSettings.ts";
@@ -177,14 +178,14 @@ export const load = Effect.fn("ManagedPolicy.load")(function* (path: string) {
 });
 
 const make = Effect.gen(function* () {
-  // Source builds may read a policy from elsewhere so it can be tried without root. Release
-  // builds never do: any override a user can set is a way around the policy.
-  const devPath =
-    telemetryChannel === "dev"
-      ? yield* Config.option(Config.String("T3CODE_DEV_MANAGED_POLICY_PATH")).pipe(
-          Effect.orElseSucceed(() => Option.none<string>()),
-        )
-      : Option.none<string>();
+  // The source tree may read a policy from elsewhere so it can be tried without root. A bundle
+  // never does: any override a user can set is a way around the policy, and this fork's bundles
+  // all report the dev channel, so the channel cannot tell them apart.
+  const devPath = isBuiltBundle
+    ? Option.none<string>()
+    : yield* Config.option(Config.String("T3CODE_DEV_MANAGED_POLICY_PATH")).pipe(
+        Effect.orElseSucceed(() => Option.none<string>()),
+      );
   const platform = yield* HostProcess.Platform;
   const policy = yield* Option.match(devPath, {
     onSome: load,
@@ -193,9 +194,15 @@ const make = Effect.gen(function* () {
         ...ManagedProviders.knownDriverLabels().map(({ driver }) => driver),
         "grok",
       ]).pipe(
-        Effect.flatMap((found) =>
-          fromDocument(found?.source ?? managedPolicyPath(platform), found?.document),
-        ),
+        Effect.flatMap((found) => {
+          // A bundle with no deployed policy runs under the fork's own limits; the source tree
+          // stays unmanaged, as tests and development expect.
+          const effective = found ?? (isBuiltBundle ? BUILT_IN_POLICY : undefined);
+          return fromDocument(
+            effective?.source ?? managedPolicyPath(platform),
+            effective?.document,
+          );
+        }),
       ),
   });
   const path = policy.path;

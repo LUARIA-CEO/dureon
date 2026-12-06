@@ -1,0 +1,94 @@
+import * as Schema from "effect/Schema";
+import { ThreadId } from "./baseSchemas.ts";
+
+/** What one donated record carries. Model output is never part of it. */
+export const DonationRecordSummary = Schema.Struct({
+  recordType: Schema.Literals(["instruction", "edit_op", "preference", "corrective_turn"]),
+  usageTag: Schema.Literals(["train", "eval_only"]),
+  summary: Schema.String,
+});
+export type DonationRecordSummary = typeof DonationRecordSummary.Type;
+
+/** A record waiting on this device; it can be removed until `heldUntil` has passed and it is sent. */
+export const DonationQueueEntry = Schema.Struct({
+  ...DonationRecordSummary.fields,
+  id: Schema.String,
+  heldUntil: Schema.String,
+  provider: Schema.String,
+  threadId: Schema.String,
+  createdAt: Schema.String,
+});
+export type DonationQueueEntry = typeof DonationQueueEntry.Type;
+
+export const DonationState = Schema.Struct({
+  consented: Schema.Boolean,
+  enabledThreadIds: Schema.Array(Schema.String),
+  queue: Schema.Array(DonationQueueEntry),
+  endpoint: Schema.NullOr(Schema.String),
+});
+export type DonationState = typeof DonationState.Type;
+
+/** One message of a thread next to the records donating it would send; none for an agent's reply. */
+export const DonationPreviewRow = Schema.Struct({
+  role: Schema.Literals(["user", "assistant"]),
+  text: Schema.String,
+  records: Schema.Array(DonationRecordSummary),
+});
+export type DonationPreviewRow = typeof DonationPreviewRow.Type;
+
+export const DonationPreview = Schema.Struct({
+  rows: Schema.Array(DonationPreviewRow),
+  /** The thread's provider does not allow collection, so nothing of it is ever queued. */
+  excluded: Schema.Boolean,
+});
+export type DonationPreview = typeof DonationPreview.Type;
+
+export const DonationGetStateInput = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
+});
+export type DonationGetStateInput = typeof DonationGetStateInput.Type;
+
+export const DonationGetStateResult = Schema.Struct({
+  ...DonationState.fields,
+  /** Present when the request named a thread. */
+  preview: Schema.optionalKey(DonationPreview),
+});
+export type DonationGetStateResult = typeof DonationGetStateResult.Type;
+
+export const DonationCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("consent.accept") }),
+  Schema.Struct({
+    type: Schema.Literal("thread.set"),
+    threadId: ThreadId,
+    enabled: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("queue.remove"), id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("endpoint.set"), endpoint: Schema.NullOr(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("queue.send") }),
+  /** Asks the collection server to delete everything this device has sent. */
+  Schema.Struct({ type: Schema.Literal("sent.withdraw") }),
+]);
+export type DonationCommand = typeof DonationCommand.Type;
+
+export const DonationSendReport = Schema.Struct({
+  sent: Schema.Number,
+  duplicates: Schema.Number,
+  rejectedCount: Schema.Number,
+});
+export type DonationSendReport = typeof DonationSendReport.Type;
+
+/** `confirmed` is false when the collection server did not answer, so nothing counts as withdrawn. */
+export const DonationWithdrawReport = Schema.Struct({
+  confirmed: Schema.Boolean,
+  withdrawn: Schema.Number,
+});
+export type DonationWithdrawReport = typeof DonationWithdrawReport.Type;
+
+export const DonationCommandResult = Schema.Struct({
+  ...DonationState.fields,
+  /** Present after `queue.send`. */
+  sendReport: Schema.optionalKey(DonationSendReport),
+  /** Present after `sent.withdraw`. */
+  withdrawReport: Schema.optionalKey(DonationWithdrawReport),
+});
+export type DonationCommandResult = typeof DonationCommandResult.Type;

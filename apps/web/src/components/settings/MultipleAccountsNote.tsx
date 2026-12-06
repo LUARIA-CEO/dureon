@@ -6,8 +6,8 @@ import { InfoIcon } from "lucide-react";
 import { serverEnvironment } from "../../state/server";
 import { Alert, AlertDescription } from "../ui/alert";
 
-const MULTIPLE_ACCOUNTS_FAQ_URL =
-  "https://github.com/pingdotgg/t3code/blob/main/docs/user/faq.md#can-i-add-a-bunch-of-accounts-for-one-provider";
+// This fork hosts no user docs yet. Empty hides the link.
+const MULTIPLE_ACCOUNTS_FAQ_URL: string = "";
 
 const PROVIDER_NAMES = new Map<string, string>([
   ["codex", "Codex"],
@@ -36,16 +36,21 @@ export function MultipleAccountsNote({
       <AlertDescription>
         <p>
           <T>
-            We do not recommend managing multiple <Var>{providerName}</Var> accounts in T3 Code.{" "}
-            <a
-              href={MULTIPLE_ACCOUNTS_FAQ_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              More info
-            </a>
+            We do not recommend managing multiple <Var>{providerName}</Var> accounts in Dureon.
           </T>
+          {MULTIPLE_ACCOUNTS_FAQ_URL ? (
+            <>
+              {" "}
+              <a
+                href={MULTIPLE_ACCOUNTS_FAQ_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                <T>More info</T>
+              </a>
+            </>
+          ) : null}
         </p>
       </AlertDescription>
     </Alert>

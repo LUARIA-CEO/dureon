@@ -12,6 +12,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   type ManagedPolicySummary,
   type WorkflowRun,
   type WorkflowStep,
@@ -997,7 +998,7 @@ it.live.each([
             new WebSocket(
               `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
               {
-                origin: "t3code://app",
+                origin: "donation-client://app",
               },
             ),
         ),
@@ -2990,4 +2991,87 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const donationTags = [WS_METHODS.donationGetState, WS_METHODS.donationCommand] as const;
+const donationRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof donationTags)[number]
+    > => !(donationTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+const makeDonationClient = Effect.fn("test.makeDonationClient")(function* (
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) {
+  const services = Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+    Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    Layer.mock(Workflows.Workflows)({}),
+  );
+  return yield* RpcTest.makeClient(donationRpcs).pipe(
+    Effect.provide(
+      layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("donation-test"),
+          subject: "donation-test",
+          method: "browser-session-cookie",
+          scopes: [...scopes],
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+    ),
+  );
+});
+
+it.effect(
+  "a thread donates only after consent, and a session that can only read changes nothing",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread-donation");
+      const reader = yield* makeDonationClient([AuthOrchestrationReadScope]);
+      const writer = yield* makeDonationClient([
+        AuthOrchestrationReadScope,
+        AuthSettingsWriteScope,
+      ]);
+
+      const refused = yield* reader[WS_METHODS.donationCommand]({ type: "consent.accept" }).pipe(
+        Effect.flip,
+      );
+      assert.equal(refused._tag, "EnvironmentAuthorizationError");
+      const unconsented = yield* writer[WS_METHODS.donationCommand]({
+        type: "thread.set",
+        threadId,
+        enabled: true,
+      });
+      assert.deepEqual(unconsented.enabledThreadIds, []);
+
+      yield* writer[WS_METHODS.donationCommand]({ type: "consent.accept" });
+      yield* writer[WS_METHODS.donationCommand]({ type: "thread.set", threadId, enabled: true });
+      const sent = yield* writer[WS_METHODS.donationCommand]({ type: "queue.send" });
+      assert.deepEqual(sent.sendReport, { sent: 0, duplicates: 0, rejectedCount: 0 });
+      assert.deepEqual(yield* reader[WS_METHODS.donationGetState]({}), {
+        consented: true,
+        enabledThreadIds: [threadId],
+        queue: [],
+        endpoint: null,
+      });
+      // The thread service is a mock here, so the preview cannot be read.
+      const unreadable = yield* reader[WS_METHODS.donationGetState]({ threadId }).pipe(Effect.flip);
+      assert.equal(unreadable._tag, "ServerSettingsError");
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

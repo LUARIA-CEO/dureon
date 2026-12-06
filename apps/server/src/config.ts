@@ -26,6 +26,8 @@ import packageJson from "../package.json" with { type: "json" };
 declare const __T3CODE_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
   typeof __T3CODE_TELEMETRY_CHANNEL__ === "undefined" ? "dev" : __T3CODE_TELEMETRY_CHANNEL__;
+/** Every bundle defines the channel, so this is false only when running the source tree. */
+export const isBuiltBundle = typeof __T3CODE_TELEMETRY_CHANNEL__ !== "undefined";
 
 export const DEFAULT_PORT = 3773;
 

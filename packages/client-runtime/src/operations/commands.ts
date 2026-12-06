@@ -204,6 +204,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly messageId: MessageId;
     readonly role: "user";
     readonly text: string;
+    readonly pastedRanges?: ReadonlyArray<{ readonly start: number; readonly length: number }>;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext;
     readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
@@ -912,6 +913,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
           attachments.length === 0
             ? MANUAL_CONTINUATION_FALLBACK_TEXT
             : input.message.text,
+        ...(input.message.pastedRanges?.length ? { pastedRanges: input.message.pastedRanges } : {}),
         ...(context ? { context } : {}),
         ...(input.message.idleCompaction === undefined
           ? {}
@@ -943,6 +945,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       messageId: input.message.messageId,
       text: input.message.text,
+      ...(input.message.pastedRanges?.length ? { pastedRanges: input.message.pastedRanges } : {}),
       ...(context ? { context } : {}),
       ...(input.message.idleCompaction === undefined
         ? {}

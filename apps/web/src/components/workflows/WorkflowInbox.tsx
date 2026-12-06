@@ -96,7 +96,8 @@ const workflowReasonsAtom = Atom.family((_environmentId: EnvironmentId) =>
 const EVERY_KIND = "*";
 const EVERY_WORKFLOW = "";
 const SKELETON_ROWS = Array.from({ length: 14 }, (_, index) => index);
-const WORKFLOWS_GUIDE_URL = "https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md";
+// This fork hosts no user docs yet. Empty hides the link.
+const WORKFLOWS_GUIDE_URL: string = "";
 
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -1054,26 +1055,33 @@ export function WorkflowInbox({
         <WorkflowsEmpty
           title={gt`No workflow runs yet`}
           description={
-            <T>
-              A workflow ties agents, code, schedules and questions to you into one run that
-              survives restarts. Write one under{" "}
-              <button
-                type="button"
-                className="underline underline-offset-2 hover:text-foreground"
-                onClick={onOpenDefinitions}
-              >
-                Definitions
-              </button>
-              , or ask an agent to.{" "}
-              <a
-                href={WORKFLOWS_GUIDE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                Read the guide
-              </a>
-            </T>
+            <>
+              <T>
+                A workflow ties agents, code, schedules and questions to you into one run that
+                survives restarts. Write one under{" "}
+                <button
+                  type="button"
+                  className="underline underline-offset-2 hover:text-foreground"
+                  onClick={onOpenDefinitions}
+                >
+                  Definitions
+                </button>
+                , or ask an agent to.
+              </T>
+              {WORKFLOWS_GUIDE_URL ? (
+                <>
+                  {" "}
+                  <a
+                    href={WORKFLOWS_GUIDE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    <T>Read the guide</T>
+                  </a>
+                </>
+              ) : null}
+            </>
           }
         />
       </div>
