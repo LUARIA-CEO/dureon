@@ -227,7 +227,15 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     command.type !== "message.dispatch" &&
     (command.type !== "queued-run.edit" || command.attachments === undefined)
   )
-    return yield* threads.dispatch(command);
+    return yield* threads
+      .dispatch(command)
+      .pipe(
+        Effect.tap((result) =>
+          command.type === "queued-run.edit" || command.type === "queued-run.cancel"
+            ? Donation.forgetChangedMessages(result.storedEvents)
+            : Effect.void,
+        ),
+      );
   // An accepted edit's retry replays its receipt even if a later cleanup removed its files.
   if (command.type === "queued-run.edit" && !(yield* threads.hasReceipt(command.commandId))) {
     const config = yield* ServerConfig.ServerConfig;
@@ -273,15 +281,28 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           ),
         ),
       ),
-      // Donation is opt-in per thread; a guest's text is not the owner's to donate.
-      Effect.tap(() =>
-        command.type === "message.dispatch" && command.guestMessageId === undefined
+      // Donation only takes what a person typed into the composer. Only that send path reports
+      // pasted ranges, so their absence marks text the app, an agent or a guest wrote.
+      Effect.tap((result) =>
+        command.type === "message.dispatch" &&
+        command.pastedRanges !== undefined &&
+        command.createdBy === "user" &&
+        result.replayed !== true &&
+        command.guestMessageId === undefined &&
+        command.scheduledTaskId === undefined &&
+        command.senderThreadId === undefined &&
+        command.idleCompaction === undefined &&
+        command.manualContinuationOfRunId === undefined &&
+        command.sourcePlanRef === undefined
           ? Donation.captureUserMessage({
               threadId: command.threadId,
+              messageId: command.messageId,
               text: command.text,
-              pastedRanges: command.pastedRanges ?? [],
+              pastedRanges: command.pastedRanges,
             })
-          : Effect.void,
+          : command.type === "queued-run.edit"
+            ? Donation.forgetChangedMessages(result.storedEvents)
+            : Effect.void,
       ),
       Effect.tapError((error) =>
         dispatchWasNotAccepted(error)

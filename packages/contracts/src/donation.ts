@@ -22,6 +22,9 @@ export type DonationQueueEntry = typeof DonationQueueEntry.Type;
 
 export const DonationState = Schema.Struct({
   consented: Schema.Boolean,
+  /** The consent text this server asks for; `consent.accept` must name it. */
+  consentVersion: Schema.String,
+  consentedAt: Schema.NullOr(Schema.String),
   enabledThreadIds: Schema.Array(Schema.String),
   queue: Schema.Array(DonationQueueEntry),
   endpoint: Schema.NullOr(Schema.String),
@@ -56,7 +59,9 @@ export const DonationGetStateResult = Schema.Struct({
 export type DonationGetStateResult = typeof DonationGetStateResult.Type;
 
 export const DonationCommand = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("consent.accept") }),
+  Schema.Struct({ type: Schema.Literal("consent.accept"), version: Schema.String }),
+  /** Turns every thread off and removes everything still waiting on this device. */
+  Schema.Struct({ type: Schema.Literal("consent.revoke") }),
   Schema.Struct({
     type: Schema.Literal("thread.set"),
     threadId: ThreadId,
@@ -65,15 +70,36 @@ export const DonationCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("queue.remove"), id: Schema.String }),
   Schema.Struct({ type: Schema.Literal("endpoint.set"), endpoint: Schema.NullOr(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("queue.send") }),
-  /** Asks the collection server to delete everything this device has sent. */
+  /** Asks the collection server to delete everything this device sent, and empties the queue. */
   Schema.Struct({ type: Schema.Literal("sent.withdraw") }),
 ]);
 export type DonationCommand = typeof DonationCommand.Type;
 
+/** Why the collection server could not be reached or understood. */
+export const DonationFailure = Schema.Struct({
+  code: Schema.Literals([
+    "endpoint-missing",
+    "endpoint-invalid",
+    "network",
+    "timeout",
+    "server",
+    "response-invalid",
+  ]),
+  /** The HTTP status when `code` is "server". */
+  status: Schema.optionalKey(Schema.Number),
+});
+export type DonationFailure = typeof DonationFailure.Type;
+
 export const DonationSendReport = Schema.Struct({
   sent: Schema.Number,
   duplicates: Schema.Number,
+  /** Items the server refused. They were removed: sending them again would be refused again. */
   rejectedCount: Schema.Number,
+  rejectedReasons: Schema.Array(Schema.String),
+  /** Items removed unsent because their thread is gone or their consent text is outdated. */
+  droppedCount: Schema.Number,
+  /** Set when sending stopped early; what was not answered is still waiting. */
+  failure: Schema.optionalKey(DonationFailure),
 });
 export type DonationSendReport = typeof DonationSendReport.Type;
 
@@ -81,11 +107,18 @@ export type DonationSendReport = typeof DonationSendReport.Type;
 export const DonationWithdrawReport = Schema.Struct({
   confirmed: Schema.Boolean,
   withdrawn: Schema.Number,
+  /** Items that were still waiting on this device and were removed with the withdrawal. */
+  queueCleared: Schema.Number,
+  failure: Schema.optionalKey(DonationFailure),
 });
 export type DonationWithdrawReport = typeof DonationWithdrawReport.Type;
 
 export const DonationCommandResult = Schema.Struct({
   ...DonationState.fields,
+  /** Set when the command changed nothing, with the reason. */
+  refused: Schema.optionalKey(
+    Schema.Literals(["consent-outdated", "not-consented", "provider-excluded", "endpoint-invalid"]),
+  ),
   /** Present after `queue.send`. */
   sendReport: Schema.optionalKey(DonationSendReport),
   /** Present after `sent.withdraw`. */

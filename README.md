@@ -6,13 +6,13 @@
 
 ## 원본과 다른 점
 
-- **데이터 기부**: 대화마다 켜고 끄는 기부 기능. 기본값은 꺼짐이다. 켜면 그 뒤로 직접 쓴 지시만 기기에서 정제해 전송 대기에 넣는다. AI 답변, 생성 코드, 도구 실행 결과는 넣지 않는다. 이미 보낸 것은 설정 → 데이터 기부의 "모두 철회"로 수집 서버에 삭제를 요청한다. 처리 엔진은 `packages/donation`, 서버 연결부는 `apps/server/src/donation`에 있다.
+- **데이터 기부**: 대화마다 켜고 끄는 기부 기능. 기본값은 꺼짐이다. 켜면 그 뒤로 입력창에 직접 친 글만 기기에서 정제해 전송 대기에 넣는다. AI 답변, 생성 코드, 도구 실행 결과, 붙여 넣은 글은 넣지 않는다. 전화번호, 주소, 링크, 비밀번호 같은 형식이 있는 정보는 기기에서 가리고, 사람 이름과 회사 이름은 가리지 못한다. 대화의 기부를 끄면 그 대화의 대기 항목도 지운다. 이미 보낸 것은 설정 → 데이터 기부의 "모두 철회"로 수집 서버에 삭제를 요청한다. 처리 엔진은 `packages/donation`, 서버 연결부는 `apps/server/src/donation`에 있다.
 - **로컬 전용**: 이 컴퓨터(127.0.0.1)에서만 열린다. 원격 접속(LAN, Tailscale, 릴레이, 페어링 링크), 사용 통계, 업데이트를 막는 제한이 빌드된 앱에 기본으로 들어 있어서(`packages/shared/src/managedPolicyFile.ts`의 `BUILT_IN_POLICY`) 설치 방법과 무관하게 적용되고, 환경 변수로 끌 수 없다. 컴퓨터 관리자가 관리 정책을 따로 배포하면 그 정책이 이 기본값을 대신한다. 소스에서 바로 실행할 때(`vp run dev`, 테스트)는 원본처럼 제한이 없다. 빌드된 서버에서는 `t3 policy show`로 확인할 수 있다.
 - **별도 데이터 폴더**: `~/.donation-client`를 쓴다. 원본 프로그램의 데이터를 열지 않는다.
 - **데스크톱 앱 식별자 분리**: 앱 ID는 `app.donationclient.desktop`, Windows 설치 폴더와 업데이트 캐시 이름은 `donation-client`, 브라우저 프로필 폴더는 `%APPDATA%\donation-client`다. 원본 T3 Code가 깔린 컴퓨터에 함께 설치해도 원본을 덮어쓰거나 프로필을 같이 쓰지 않는다. 원본 프로필에서 자격 증명 키와 로컬 저장소를 가져오던 기능은 뺐다. 운영체제에 등록되는 나머지 이름도 나눴다. 앱 링크 주소는 `donation-client://`(개발 빌드는 `donation-client-dev://`), 관리 정책 위치는 Windows `HKLM\SOFTWARE\Policies\DonationClient`와 macOS `/Library/Managed Preferences/app.donationclient.desktop.plist`, `t3 service install`이 등록하는 백그라운드 서비스 이름은 `donation-client`(systemd), `app.donationclient.desktop.service`(launchd), `donation-client-<도메인>-<사용자>`(Windows 작업 스케줄러)다. Linux에서는 데스크톱 항목이 `app.donationclient.DonationClient`, 실행 파일이 `donation-client`, 화면 캡처용 GNOME 확장이 `snap-shot@donationclient.app`이다. 그래서 원본용으로 배포된 관리 정책은 이 앱에 적용되지 않고, 원본의 링크나 서비스를 가로채지도 않는다. 이 식별자들은 이름과 무관한 고정값이고, 첫 배포 뒤에는 바꾸면 안 된다(업데이트와 이용자 데이터가 끊긴다).
 - **원본 모바일 앱과의 연결 선언 제거**: 웹 화면과 함께 배포되는 `.well-known/apple-app-site-association.json`과 `assetlinks.json`은 원본의 iOS·Android 앱이 그 사이트의 링크를 열도록 허용하는 선언이었다. 빈 선언으로 바꿨다. 스택 PR을 다시 쌓을 때 쓰는 커밋 작성자 주소도 원본 도메인에서 `noreply@donation-client.invalid`로 바꿨다.
 - **`t3` 명령을 자동으로 설치하지 않음**: 원본 데스크톱 앱은 첫 실행 때 `t3` 명령을 사용자 PATH에 넣는다. 이 포크는 명령 이름이 원본과 같아서 자동으로 넣지 않고, 설정에서 설치를 누를 때만 넣는다.
-- **수집 제외**: xAI 에이전트의 대화는 기부를 켜도 수집하지 않는다.
+- **수집 제외**: 약관을 확인한 세 경로(Codex, Claude Code, Antigravity)가 아닌 에이전트의 대화는 기부를 켤 수 없다. 이 세 가지도 사용자 지정 접속 주소나 Bedrock 같은 경로를 거치면 수집하지 않는다.
 - **사용 통계 꺼짐**: 원본은 사용 통계를 원본 회사 서버로 보내는 것이 기본값이다. 이 포크는 기본값이 꺼짐이고, 기본 내장 제한에서도 꺼 둔다. 전송처 기본값(원본 회사의 주소와 키)도 비웠다. 그래서 소스 실행에서 켜더라도 `T3CODE_TELEMETRY_HOST`와 `T3CODE_TELEMETRY_KEY`를 직접 지정하지 않으면 아무것도 나가지 않는다.
 - **원본 쪽 자동 접속 없음**: 모델 목록은 빌드에 들어 있는 것만 쓰고 원본 저장소에서 받아오지 않는다. 원본 저장소에 별을 줬는지 묻는 기능은 뺐다.
 - **업데이트 꺼짐**: 이 포크는 아직 자체 릴리스가 없다. 릴리스 기본 주소를 접속되지 않는 주소(`releases.invalid`)로 바꿔, 업데이트를 눌러도 원본 빌드가 설치되지 않는다. 기본 내장 제한에서도 업데이트를 꺼 둔다. 자체 릴리스가 생기면 정책의 `limits.updates.feedUrl`이나 `T3CODE_RELEASE_BASE_URL`로 연결한다.
@@ -36,25 +36,35 @@ node scripts/set-brand.ts --name "Dureon" --name-ko "두레온"  # 이름 바꾸
 node scripts/set-brand.ts --clear                             # 이름 비우기(중립 표기로 되돌림)
 ```
 
-- 바꾼 뒤에는 타입 검사와 테스트를 다시 돌린다.
+- 이름은 영문 글자와 숫자, 한글 이름은 한글·영문·숫자만 쓸 수 있고 낱말 사이는 한 칸만 띄운다. Git이 추적하는 파일만 바꾼다.
+- 중간에 실패하면 `brand.json`을 그대로 두고 멈춘다. 원인을 고친 뒤 같은 명령에 `--force`를 붙여 다시 돌리면 이어서 끝낸다.
+- 바꾼 뒤에는 타입 검사와 테스트를 다시 돌린다. 에이전트에게 보내는 안내문 길이가 달라지므로 `apps/server`에서 `vp test run src/provider/AgentContextBudget.test.ts`를 돌리고, 테스트가 알려 주는 값을 `src/provider/agentContextBudget.json`에 넣는다.
 - 데이터 폴더(`~/.donation-client`)와 정책 파일 경로는 이름과 무관한 고정 식별자다. 이름을 바꿔도 이용자 데이터 위치가 달라지지 않게 하려는 것이다.
 - 로고는 글자가 없는 표식이라 이름을 바꿔도 다시 그릴 필요가 없다.
 
 ## Windows 설치 파일 만들기
 
-2026-12-06에 이 저장소에서 `release/Dureon-0.1.14-x64.exe`(219,339,857바이트, 서명 없음)를 만들었다. SHA-256은 `8A7EF3D76E98A83AD0D58395201FB3E49BFBBD0A2B0DA9A6DFDC6B6F9CB092DE`이다. 서명하거나 다시 빌드하면 값이 바뀐다.
+2026-12-07에 이 저장소에서 `release/Dureon-0.1.14-x64.exe`(219,357,144바이트, 서명 없음)를 만들었다. SHA-256은 `4A20B6B1B7F6524E583BEA5880350C9529A33FEB60884B9C622C09CC48797478`이다. 서명하거나 다시 빌드하면 값이 바뀐다.
 
 이 설치 파일을 Windows 11 PC에 실제로 설치해서 확인한 것:
 
 - 무인 설치(`/S`), 덮어쓰기 설치, 제거. 사용자 단위로 `%LOCALAPPDATA%\Programs\donation-client`에 들어가고, 시작 메뉴와 바탕 화면에 바로가기가 생긴다. 사용자 PATH는 바뀌지 않는다.
 - 제거하면 설치 폴더, 바로가기, 제거 항목, `donation-client://` 링크 등록이 지워진다. 데이터 폴더(`~/.donation-client`)와 브라우저 프로필(`%APPDATA%\donation-client`), 업데이트 캐시(`%LOCALAPPDATA%\donation-client-updater`)는 남는다. 데이터 폴더에 기부자 키가 있어서 일부러 남긴다.
 - 한국어 Windows에서 한국어 화면으로 시작하고, 데이터가 `~/.donation-client`에 쌓인다.
-- Codex 대화로 기부 흐름 전체: 기부 켜기, 내 대화로 보여 주는 동의 화면, AI 답변 제외, 전화번호·이메일 치환, 전송 대기 목록 확인과 삭제, 보내기, 수집 서버 저장, 모두 철회와 서버 본문 삭제. 이때 24시간 대기는 `state.json`의 `holdMs`를 0으로 둔 시험용 데이터 폴더로 건너뛰었고, 수집 서버는 `packages/donation/src/collector/main.ts`를 같은 PC에서 띄웠다.
+- Codex 대화로 기부 흐름 전체. 24시간 대기는 `state.json`의 `holdMs`를 0으로 둔 시험용 데이터 폴더로 건너뛰었고, 수집 서버는 `packages/donation/src/collector/main.ts`를 같은 PC에서 띄웠다.
+  - 동의: 내 대화로 만든 예시를 보여 주는 동의 화면이 뜨고, 본인 확인 칸을 체크해야 동의 버튼이 눌린다. 예전 동의 버전으로 켜 둔 스레드는 꺼진 채로 시작하고 다시 동의를 받는다.
+  - 수집 범위: AI 답변과 붙여 넣은 글은 빠지고 직접 친 글만 대기 목록에 들어간다. 스레드마다 무작위 ID가 붙고, 기부를 껐다 켜면 새 ID가 된다.
+  - 가리기: 전화번호, 이메일, 주소, 링크, 비밀값, 주민등록번호, 카드번호, 계좌번호, IP 주소, 폴더 경로의 사용자 이름.
+  - 스레드에서 기부를 끄면 그 스레드의 대기 항목이 이 기기에서 지워진다.
+  - 수집 서버 주소: `https://`가 아닌 주소는 저장하지 않는다(같은 PC 주소는 예외). 서버에 닿지 못하면 이유를 알려 주고 대기 항목을 그대로 둔다.
+  - 보내기, 수집 서버 저장, 모두 철회(서버 본문 삭제와 점수 취소가 원장에 남는다), 동의 철회(동의·스레드 설정·대기 항목이 모두 지워진다).
 - Antigravity 제공자를 추가하면 앱이 런타임을 내려받아 `~/.donation-client/tools/antigravity-acp` 아래에 설치한다. 내려받은 실행 파일의 서명이 Google LLC로 유효한 것까지 확인했다.
 
-확인하지 못한 것: Claude Code와 Antigravity 대화의 기부 흐름(둘 다 이 PC에서 로그인 전이다), 서명된 설치 파일, 다른 Windows 버전.
+확인하지 못한 것: Claude Code와 Antigravity 대화의 기부 흐름(둘 다 이 PC에서 로그인 전이다), 약관상 모으지 않는 제공자의 스레드에서 뜨는 안내 화면(단위 테스트로만 확인했다), 서명된 설치 파일, 다른 Windows 버전.
 
 화면 기록은 `release/verify/`에 있다. `consent.png` 말고는 시험한 PC의 이름이 찍혀 있으니 밖에 쓰지 않는다.
+
+빌드가 `EBUSY`로 멈추던 문제는 `scripts/prepare-server-compile-cache.cjs`에서 고쳤다. 서버 컴파일 캐시를 만든 직후 Windows가 실행 파일을 잠깐 잡고 있어서 다음 단계가 실패했고, 지금은 파일이 풀릴 때까지 기다린다.
 
 필요한 것: Rust(`x86_64-pc-windows-msvc` 대상), Python 3, Visual Studio Build Tools(C++ 도구와 Windows SDK), 그리고 PATH에 `vp`와 `pnpm`. 빌드 중에 electron-builder가 NSIS와 7zip을 자기 캐시(`%LOCALAPPDATA%\electron-builder\Cache`)로 내려받는다.
 
@@ -85,7 +95,7 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
 
 결과는 `release/Dureon-<버전>-arm64.dmg`와 `release/Dureon-<버전>-x64.dmg`다.
 
-**Mac 없이 만들기.** `.github/workflows/dureon-desktop.yml`이 GitHub의 macOS 러너에서 같은 빌드를 돌린다. 이 저장소를 자체 GitHub 저장소에 올린 뒤 Actions → "Dureon desktop build" → Run workflow를 누르면 macOS arm64, macOS x64, Windows x64 설치 파일과 SHA-256 값이 실행 결과의 Artifacts에 14일 동안 남는다. 아무 데도 게시하지 않는다.
+**Mac 없이 만들기.** `.github/workflows/fork-desktop.yml`이 GitHub의 macOS 러너에서 같은 빌드를 돌린다. 이 저장소를 자체 GitHub 저장소에 올린 뒤 Actions → "Fork desktop build" → Run workflow를 누르면 macOS arm64, macOS x64, Windows x64 설치 파일과 SHA-256 값이 실행 결과의 Artifacts에 14일 동안 남는다. 아무 데도 게시하지 않는다.
 
 - 이 워크플로는 아직 한 번도 돌려 보지 못했다. 처음 돌릴 때 고칠 곳이 나올 수 있다.
 - 특허 출원 전에는 저장소를 비공개로 둔다. 비공개 저장소에서 macOS 러너는 사용 시간만큼 요금이 붙는다. 금액은 GitHub 요금표에서 확인한다.

@@ -3049,9 +3049,9 @@ it.effect(
         AuthSettingsWriteScope,
       ]);
 
-      const refused = yield* reader[WS_METHODS.donationCommand]({ type: "consent.accept" }).pipe(
-        Effect.flip,
-      );
+      const { consentVersion } = yield* reader[WS_METHODS.donationGetState]({});
+      const accept = { type: "consent.accept" as const, version: consentVersion };
+      const refused = yield* reader[WS_METHODS.donationCommand](accept).pipe(Effect.flip);
       assert.equal(refused._tag, "EnvironmentAuthorizationError");
       const unconsented = yield* writer[WS_METHODS.donationCommand]({
         type: "thread.set",
@@ -3059,17 +3059,49 @@ it.effect(
         enabled: true,
       });
       assert.deepEqual(unconsented.enabledThreadIds, []);
+      assert.equal(unconsented.refused, "not-consented");
 
-      yield* writer[WS_METHODS.donationCommand]({ type: "consent.accept" });
-      yield* writer[WS_METHODS.donationCommand]({ type: "thread.set", threadId, enabled: true });
-      const sent = yield* writer[WS_METHODS.donationCommand]({ type: "queue.send" });
-      assert.deepEqual(sent.sendReport, { sent: 0, duplicates: 0, rejectedCount: 0 });
-      assert.deepEqual(yield* reader[WS_METHODS.donationGetState]({}), {
-        consented: true,
-        enabledThreadIds: [threadId],
-        queue: [],
-        endpoint: null,
+      const outdated = yield* writer[WS_METHODS.donationCommand]({
+        type: "consent.accept",
+        version: "consent-v0",
       });
+      assert.equal(outdated.refused, "consent-outdated");
+      yield* writer[WS_METHODS.donationCommand](accept);
+      // The thread service is a mock here, so the thread's provider cannot be read.
+      const unreadableThread = yield* writer[WS_METHODS.donationCommand]({
+        type: "thread.set",
+        threadId,
+        enabled: true,
+      }).pipe(Effect.flip);
+      assert.equal(unreadableThread._tag, "ServerSettingsError");
+      const unsaved = yield* writer[WS_METHODS.donationCommand]({
+        type: "endpoint.set",
+        endpoint: "http://collect.example",
+      });
+      assert.equal(unsaved.refused, "endpoint-invalid");
+      const sent = yield* writer[WS_METHODS.donationCommand]({ type: "queue.send" });
+      assert.deepEqual(sent.sendReport, {
+        sent: 0,
+        duplicates: 0,
+        rejectedCount: 0,
+        rejectedReasons: [],
+        droppedCount: 0,
+        failure: { code: "endpoint-missing" },
+      });
+      const state = yield* reader[WS_METHODS.donationGetState]({});
+      assert.deepEqual(
+        { ...state, consentedAt: typeof state.consentedAt },
+        {
+          consented: true,
+          consentVersion,
+          consentedAt: "string",
+          enabledThreadIds: [],
+          queue: [],
+          endpoint: null,
+        },
+      );
+      const revoked = yield* writer[WS_METHODS.donationCommand]({ type: "consent.revoke" });
+      assert.equal(revoked.consented, false);
       // The thread service is a mock here, so the preview cannot be read.
       const unreadable = yield* reader[WS_METHODS.donationGetState]({ threadId }).pipe(Effect.flip);
       assert.equal(unreadable._tag, "ServerSettingsError");

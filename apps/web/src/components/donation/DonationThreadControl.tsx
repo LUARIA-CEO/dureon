@@ -4,12 +4,9 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -17,20 +14,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { DonationConsentDialog } from "./DonationConsentDialog";
-
-/** Whether the thread's provider rules out collection, or null when the answer does not arrive. */
-const readCollectionExcluded = ({ environmentId, threadId }: ScopedThreadRef) =>
-  Effect.runPromise(
-    AtomRegistry.getResult(
-      appAtomRegistry,
-      serverEnvironment.donationState({ environmentId, input: { threadId } }),
-      { suspendOnWaiting: true },
-    ).pipe(
-      Effect.map((state) => state.preview?.excluded ?? null),
-      Effect.timeout("10 seconds"),
-      Effect.orElseSucceed(() => null),
-    ),
-  );
 
 /** Header control that turns donation on or off for the open thread and shows when it is on. */
 export function DonationThreadControl({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -49,13 +32,26 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
   const enabled = data.enabledThreadIds.includes(threadId);
 
   const setEnabled = async (next: boolean) => {
+    const waiting = data.queue.filter((entry) => entry.threadId === threadId).length;
     setPending(true);
     const result = await runCommand({
       environmentId,
       input: { type: "thread.set", threadId, enabled: next },
     });
     setPending(false);
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    if (result._tag === "Success") {
+      // The server refuses a thread whose provider rules collection out; the dialog says why.
+      if (result.value.refused !== undefined) setDialogOpen(true);
+      else if (!next && waiting > 0) {
+        toastManager.add({
+          type: "info",
+          title: gt`Donation is off for this thread`,
+          description: gt`Its ${{ count: waiting }} waiting items were removed from this device.`,
+        });
+      }
+      return;
+    }
+    if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
@@ -66,17 +62,6 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
 
   const turnOn = async () => {
     if (!data.consented) {
-      setDialogOpen(true);
-      return;
-    }
-    setPending(true);
-    const excluded = await readCollectionExcluded(threadRef);
-    setPending(false);
-    if (excluded === null) {
-      toastManager.add({ type: "error", title: gt`Could not turn donation on` });
-      return;
-    }
-    if (excluded) {
       setDialogOpen(true);
       return;
     }
@@ -94,6 +79,7 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
         variant="ghost"
         size="xs"
         disabled={!allowed || pending}
+        aria-pressed={enabled}
         onClick={() => void (enabled ? setEnabled(false) : turnOn())}
       >
         {enabled ? <T>Turn donation off</T> : <T>Turn donation on</T>}

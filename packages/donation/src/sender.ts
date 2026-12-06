@@ -1,73 +1,162 @@
 // @effect-diagnostics globalDate:off -- this engine is plain TypeScript with no Effect dependency.
 // @effect-diagnostics globalFetch:off -- this engine is plain TypeScript with no Effect dependency.
+// @effect-diagnostics extendsNativeError:off -- this engine is plain TypeScript with no Effect dependency.
 // 전송기. 대기 시간이 지난 레코드를 수집 서버로 보낸다.
 // 보내는 것은 전송 형식(OutboundRecord)뿐이다. 로그인 정보나 모델 출력은 여기를 지나지 않는다.
 
 import type { OutboundQueue } from "./queue.ts";
 
-function assertSafeEndpoint(endpoint: string): URL {
-  const url = new URL(endpoint);
+export type SendFailureCode =
+  | "endpoint-invalid"
+  | "network"
+  | "timeout"
+  | "server"
+  | "response-invalid";
+
+export interface SendFailure {
+  code: SendFailureCode;
+  /** code가 "server"일 때 수집 서버가 준 상태 코드 */
+  status?: number;
+}
+
+export class SendError extends Error {
+  readonly failure: SendFailure;
+  constructor(failure: SendFailure) {
+    super(failure.status === undefined ? failure.code : `${failure.code} ${failure.status}`);
+    this.failure = failure;
+  }
+}
+
+const failureOf = (error: unknown): SendFailure =>
+  error instanceof SendError ? error.failure : { code: "network" };
+
+const REQUEST_TIMEOUT_MS = 30_000;
+const BATCH_SIZE = 50;
+
+/** 수집 서버 주소를 검사한다. https만 받고, 개발용 localhost만 예외다. */
+export function checkEndpoint(endpoint: string): URL {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new SendError({ code: "endpoint-invalid" });
+  }
   const local =
     url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !local) {
-    throw new Error("수집 서버 주소는 https여야 합니다 (개발용 localhost만 예외)");
+  const scheme = url.protocol === "https:" || (url.protocol === "http:" && local);
+  // 주소에 계정 정보를 넣으면 요청마다 따라가므로 받지 않는다.
+  if (!scheme || url.username !== "" || url.password !== "") {
+    throw new SendError({ code: "endpoint-invalid" });
   }
   return url;
 }
 
+/** 주소에 경로가 붙어 있어도 그 아래로 요청한다. */
+function routeUrl(base: URL, route: string): URL {
+  const root = new URL(base.href);
+  root.search = "";
+  root.hash = "";
+  if (!root.pathname.endsWith("/")) root.pathname += "/";
+  return new URL(route, root);
+}
+
+async function request(url: URL, init: RequestInit): Promise<unknown> {
+  let res: Response;
+  try {
+    // 다른 주소로 넘기는 응답은 따르지 않는다. 기부자 키와 레코드가 엉뚱한 곳으로 갈 수 있다.
+    res = await fetch(url, {
+      ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    throw new SendError({ code: timedOut ? "timeout" : "network" });
+  }
+  if (!res.ok) throw new SendError({ code: "server", status: res.status });
+  try {
+    return (await res.json()) as unknown;
+  } catch {
+    throw new SendError({ code: "response-invalid" });
+  }
+}
+
+const jsonPost = (donorKey: string, body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json", "x-donor-key": donorKey },
+  body: JSON.stringify(body),
+});
+
 export interface SendReport {
   sent: number;
   duplicates: number;
+  /** 수집 서버가 받지 않은 항목. 다시 보내도 같으므로 큐에서 지운다. */
   rejected: Array<{ id: string; reason: string }>;
+  /** 중간에 멈췄을 때의 이유. 남은 항목은 큐에 그대로 있고 다음에 다시 보낸다. */
+  failure?: SendFailure;
 }
 
-/** 대기 시간이 지난 항목을 보낸다. 받아들여진 항목과 중복 항목은 큐에서 지운다. */
+function parseResults(
+  body: unknown,
+  expected: number,
+): Array<{ accepted: boolean; reason?: string }> {
+  const results = (body as { results?: unknown } | null)?.results;
+  if (!Array.isArray(results) || results.length !== expected) {
+    throw new SendError({ code: "response-invalid" });
+  }
+  return results.map((r: unknown) => {
+    const row = r as { accepted?: unknown; reason?: unknown } | null;
+    if (typeof row?.accepted !== "boolean") throw new SendError({ code: "response-invalid" });
+    return typeof row.reason === "string"
+      ? { accepted: row.accepted, reason: row.reason }
+      : { accepted: row.accepted };
+  });
+}
+
+/** 대기 시간이 지난 항목을 보낸다. 서버가 답한 항목은 큐에서 지운다. */
 export async function sendDue(
   queue: OutboundQueue,
   endpoint: string,
   donorKey: string,
   now: Date = new Date(),
 ): Promise<SendReport> {
-  const base = assertSafeEndpoint(endpoint);
-  const due = queue.due(now);
   const report: SendReport = { sent: 0, duplicates: 0, rejected: [] };
-  if (due.length === 0) return report;
-
-  const res = await fetch(new URL("/v1/contributions", base), {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-donor-key": donorKey },
-    body: JSON.stringify({ records: due.map((i) => i.record) }),
-  });
-  if (!res.ok) throw new Error(`수집 서버가 ${res.status}로 답했습니다`);
-  const body = (await res.json()) as { results: Array<{ accepted: boolean; reason?: string }> };
-  body.results.forEach((r, i) => {
-    const item = due[i]!;
-    if (r.accepted) {
-      report.sent++;
-      queue.remove(item.id);
-    } else if (r.reason === "duplicate") {
-      report.duplicates++;
-      queue.remove(item.id);
-    } else {
-      report.rejected.push({ id: item.id, reason: r.reason ?? "알 수 없음" });
+  try {
+    const url = routeUrl(checkEndpoint(endpoint), "v1/contributions");
+    const due = queue.due(now);
+    for (let from = 0; from < due.length; from += BATCH_SIZE) {
+      const batch = due.slice(from, from + BATCH_SIZE);
+      const body = await request(url, jsonPost(donorKey, { records: batch.map((i) => i.record) }));
+      const results = parseResults(body, batch.length);
+      const answered = new Set<string>();
+      results.forEach((r, i) => {
+        const item = batch[i]!;
+        answered.add(item.id);
+        if (r.accepted) report.sent++;
+        else if (r.reason === "duplicate") report.duplicates++;
+        else report.rejected.push({ id: item.id, reason: r.reason ?? "" });
+      });
+      queue.removeWhere((item) => answered.has(item.id));
     }
-  });
+  } catch (error) {
+    report.failure = failureOf(error);
+  }
   return report;
 }
 
-/** 서버에 있는 내 기여를 철회한다. recordIds를 주지 않으면 전부 철회한다. */
+/** 서버에 있는 내 기여를 철회한다. recordIds를 주지 않으면 전부 철회한다. 실패하면 SendError. */
 export async function withdraw(
   endpoint: string,
   donorKey: string,
   recordIds?: string[],
 ): Promise<string[]> {
-  const res = await fetch(new URL("/v1/withdraw", assertSafeEndpoint(endpoint)), {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-donor-key": donorKey },
-    body: JSON.stringify(recordIds ? { recordIds } : {}),
-  });
-  if (!res.ok) throw new Error(`수집 서버가 ${res.status}로 답했습니다`);
-  return ((await res.json()) as { withdrawn: string[] }).withdrawn;
+  const body = await request(
+    routeUrl(checkEndpoint(endpoint), "v1/withdraw"),
+    jsonPost(donorKey, recordIds ? { recordIds } : {}),
+  );
+  const withdrawn = (body as { withdrawn?: unknown } | null)?.withdrawn;
+  if (!Array.isArray(withdrawn)) throw new SendError({ code: "response-invalid" });
+  return withdrawn.filter((id): id is string => typeof id === "string");
 }
 
 /** 서버가 집계한 내 기여 현황. */
@@ -75,9 +164,8 @@ export async function mySummary(
   endpoint: string,
   donorKey: string,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(new URL("/v1/me", assertSafeEndpoint(endpoint)), {
+  const body = await request(routeUrl(checkEndpoint(endpoint), "v1/me"), {
     headers: { "x-donor-key": donorKey },
   });
-  if (!res.ok) throw new Error(`수집 서버가 ${res.status}로 답했습니다`);
-  return (await res.json()) as Record<string, unknown>;
+  return (body ?? {}) as Record<string, unknown>;
 }

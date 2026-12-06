@@ -2,14 +2,15 @@
 // @effect-diagnostics globalDate:off -- this engine is plain TypeScript with no Effect dependency.
 // 전송 대기 큐.
 // 정제가 끝난 레코드를 기기의 파일에 일정 시간 두었다가 전송 대상으로 넘긴다.
-// 그사이 사용자는 건별로 확인하고 지울 수 있다. 이 뼈대에는 전송 기능이 없다.
+// 그사이 사용자는 건별로 확인하고 지울 수 있다.
 
 import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
+import { readJsonFile, writeJsonFile } from "./jsonFile.ts";
 import type { OutboundRecord, QueueItem } from "./types.ts";
 
 export const DEFAULT_HOLD_MS = 24 * 60 * 60 * 1000;
+/** 보낼 곳이 없는 채로 쌓이기만 하는 것을 막는다. 넘으면 오래된 것부터 버린다. */
+export const MAX_QUEUE_ITEMS = 2000;
 
 export class OutboundQueue {
   private readonly path: string;
@@ -21,25 +22,31 @@ export class OutboundQueue {
   }
 
   private read(): QueueItem[] {
-    if (!NodeFS.existsSync(this.path)) return [];
-    return JSON.parse(NodeFS.readFileSync(this.path, "utf8")) as QueueItem[];
+    const stored = readJsonFile(this.path);
+    return Array.isArray(stored) ? (stored as QueueItem[]) : [];
   }
 
   private write(items: QueueItem[]): void {
-    NodeFS.mkdirSync(NodePath.dirname(this.path), { recursive: true });
-    NodeFS.writeFileSync(this.path, JSON.stringify(items, null, 2), "utf8");
+    writeJsonFile(this.path, items);
   }
 
-  /** 레코드를 대기 큐에 넣는다. */
-  enqueue(record: OutboundRecord, now: Date = new Date()): QueueItem {
+  /** 레코드를 대기 큐에 넣는다. threadId와 messageId는 기기 안에서만 쓰고 보내지 않는다. */
+  enqueue(
+    record: OutboundRecord,
+    now: Date = new Date(),
+    threadId?: string,
+    messageId?: string,
+  ): QueueItem {
     const item: QueueItem = {
       id: NodeCrypto.randomUUID(),
       heldUntil: new Date(now.getTime() + this.holdMs).toISOString(),
+      ...(threadId === undefined ? {} : { threadId }),
+      ...(messageId === undefined ? {} : { messageId }),
       record,
     };
     const items = this.read();
     items.push(item);
-    this.write(items);
+    this.write(items.slice(-MAX_QUEUE_ITEMS));
     return item;
   }
 
@@ -50,18 +57,14 @@ export class OutboundQueue {
 
   /** 항목 하나를 지운다. 지웠으면 true. */
   remove(id: string): boolean {
-    const items = this.read();
-    const next = items.filter((it) => it.id !== id);
-    if (next.length === items.length) return false;
-    this.write(next);
-    return true;
+    return this.removeWhere((it) => it.id === id) > 0;
   }
 
-  /** 한 세션의 항목을 모두 지운다. 기부를 끄면서 대기분도 거둘 때 쓴다. */
-  removeSession(sessionId: string): number {
+  /** 조건에 맞는 항목을 모두 지우고 지운 수를 돌려준다. */
+  removeWhere(match: (item: QueueItem) => boolean): number {
     const items = this.read();
-    const next = items.filter((it) => it.record.sessionId !== sessionId);
-    this.write(next);
+    const next = items.filter((it) => !match(it));
+    if (next.length !== items.length) this.write(next);
     return items.length - next.length;
   }
 

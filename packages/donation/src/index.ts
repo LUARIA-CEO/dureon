@@ -4,8 +4,14 @@
 export type * from "./types.ts";
 export { DEFAULT_POLICY, providerClassOf, usageTagFor } from "./policy.ts";
 export type { CollectionPolicy } from "./policy.ts";
-export { DEFAULT_THRESHOLDS, processPreference, processUserInput } from "./pipeline/index.ts";
+export {
+  DEFAULT_THRESHOLDS,
+  MAX_INPUT_CHARS,
+  processPreference,
+  processUserInput,
+} from "./pipeline/index.ts";
 export type { PipelineContext, Thresholds } from "./pipeline/index.ts";
 export { DEFAULT_HOLD_MS, OutboundQueue } from "./queue.ts";
-export { mySummary, sendDue, withdraw } from "./sender.ts";
-export type { SendReport } from "./sender.ts";
+export { checkEndpoint, mySummary, SendError, sendDue, withdraw } from "./sender.ts";
+export type { SendFailure, SendReport } from "./sender.ts";
+export { readJsonFile, writeJsonFile } from "./jsonFile.ts";

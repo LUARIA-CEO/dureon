@@ -12,6 +12,7 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -124,13 +125,17 @@ export function DonationConsentDialog({
   const runCommand = useAtomCommand(serverEnvironment.donationCommand, { reportFailure: false });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const preview = query.data?.preview ?? null;
 
   const accept = async () => {
     setSaving(true);
     setFailure(null);
-    let result = await runCommand({ environmentId, input: { type: "consent.accept" } });
-    if (result._tag === "Success") {
+    let result = await runCommand({
+      environmentId,
+      input: { type: "consent.accept", version: query.data?.consentVersion ?? "" },
+    });
+    if (result._tag === "Success" && result.value.refused === undefined) {
       result = await runCommand({
         environmentId,
         input: { type: "thread.set", threadId, enabled: true },
@@ -138,7 +143,9 @@ export function DonationConsentDialog({
     }
     setSaving(false);
     if (result._tag === "Success") {
-      onClose();
+      if (result.value.refused === undefined) onClose();
+      else if (result.value.refused === "provider-excluded") query.refresh();
+      else setFailure(gt`What you agree to has changed. Close this and open it again.`);
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
@@ -166,8 +173,11 @@ export function DonationConsentDialog({
           {excluded ? null : (
             <DialogDescription>
               <T>
-                Each message of this thread is on the left. What donating it would send is on the
-                right.
+                This is an example made from this thread&apos;s earlier messages: each message is on
+                the left, and what donating a message like it would send is on the right. Only
+                messages you send after turning donation on are collected. The example cannot tell
+                which parts of an earlier message were pasted, so it shows them too. When a message
+                is really collected, pasted text is left out.
               </T>
             </DialogDescription>
           )}
@@ -189,7 +199,26 @@ export function DonationConsentDialog({
               <PreviewTable rows={preview.rows} />
               <ul className="list-disc space-y-1 ps-5 text-muted-foreground text-sm">
                 <li>
-                  <T>Only the right column leaves this device. AI answers are never sent.</T>
+                  <T>
+                    Only what you type into the message box is collected. AI answers, pasted text,
+                    attachments and earlier messages are never sent.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Phone numbers, e-mail and street addresses, ID, card and account numbers, links,
+                    passwords and keys are masked on this device. Names of people and companies are
+                    not masked automatically, so delete those items before they are sent.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Each item also carries the AI provider&apos;s name, the time, how many
+                    characters were typed and pasted, how many things were masked or left out, and a
+                    random ID for this thread. A random key for this device goes with each sending
+                    so that you can withdraw later. Your account, the thread&apos;s title and file
+                    names are not sent.
+                  </T>
                 </li>
                 <li>
                   <T>
@@ -200,7 +229,8 @@ export function DonationConsentDialog({
                 <li>
                   <T>
                     After you agree, threads with donation on add items to the queue without asking
-                    for each one. You can delete them before they are sent.
+                    for each one. You can delete them before they are sent, and turning donation off
+                    for a thread removes its waiting items.
                   </T>
                 </li>
               </ul>
@@ -225,10 +255,24 @@ export function DonationConsentDialog({
               <Button
                 size="sm"
                 onClick={() => void accept()}
-                disabled={!allowed || saving || preview === null}
+                disabled={!allowed || saving || preview === null || !confirmed}
               >
                 <T>Agree and turn donation on</T>
               </Button>
+              <label className="flex cursor-pointer items-start gap-2 text-sm sm:order-first sm:basis-full">
+                <span className="mt-0.5 flex">
+                  <Checkbox
+                    checked={confirmed}
+                    onCheckedChange={(checked) => setConfirmed(checked === true)}
+                  />
+                </span>
+                <span>
+                  <T>
+                    I am 14 or older, and I will donate only what I am free to share. I will turn
+                    donation off for work secrets and other people&apos;s private matters.
+                  </T>
+                </span>
+              </label>
             </>
           )}
         </DialogFooter>

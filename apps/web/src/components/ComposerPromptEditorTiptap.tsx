@@ -2071,6 +2071,7 @@ function ComposerPromptEditorTiptapInner(
         if (!end.$from.parent.type.spec.code) return false;
         const text = readPastedPlainText(clipboardData);
         if (!text) return false;
+        recordComposerPaste(text);
         view.focus();
         view.dispatch(
           markAsClipboardEdit(

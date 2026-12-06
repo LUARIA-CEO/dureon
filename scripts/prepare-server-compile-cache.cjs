@@ -68,5 +68,21 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   if (result.status !== 0)
     throw new Error(`Server compile cache generation failed: ${result.error || result.stderr}`);
+  // Windows can keep the executable locked for a moment after it exits (helper processes,
+  // antivirus scan). electron-builder patches the same file next and fails with EBUSY.
+  if (electronPlatformName === "win32") waitUntilWritable(executable);
   console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
+};
+
+const waitUntilWritable = (file) => {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 120; attempt++) {
+    try {
+      fs.closeSync(fs.openSync(file, "r+"));
+      return;
+    } catch (error) {
+      if (error.code !== "EBUSY" && error.code !== "EPERM") throw error;
+      Atomics.wait(pause, 0, 0, 500);
+    }
+  }
 };

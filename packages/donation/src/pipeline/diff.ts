@@ -28,6 +28,10 @@ export interface Alignment {
   regionStart: number;
   regionEnd: number;
   ops: EditOpRecord[];
+  /** ops와 같은 순서로, 각 연산의 새 글이 후보 안에서 차지하는 구간. 삭제는 빈 구간이다. */
+  candidateRanges: Array<[number, number]>;
+  /** 일치한 토큰 가운데 글자나 숫자로 된 것의 수. 문장 부호만 겹친 짧은 답을 걸러 내는 데 쓴다. */
+  matchedWords: number;
   /**
    * 정렬 구간 안쪽에서 나온 연산의 수.
    * 0이면 모델 출력을 인용하고 앞뒤에 글을 덧붙였을 뿐이므로 수정본으로 보지 않는다.
@@ -36,7 +40,11 @@ export interface Alignment {
 }
 
 /** 정렬 계산을 포기하는 크기. 기기에서 도는 것을 전제로 상한을 둔다. */
-const MAX_CELLS = 6_000_000;
+const MAX_CELLS = 2_000_000;
+/** 입력 하나를 처리하면서 모든 모델 턴에 쓰는 정렬 계산의 합계 상한. */
+const MAX_TOTAL_CELLS = 8_000_000;
+/** 후보 토큰 가운데 이 비율도 안 겹치는 모델 턴은 정렬하지 않는다. */
+const MIN_TOKEN_OVERLAP = 0.2;
 
 function classify(deleted: string, inserted: string): EditOpRecord["category"] {
   if (!deleted) return "addition";
@@ -59,8 +67,15 @@ function trimRange(text: string, from: number, to: number): [number, number] {
  * 돌려주는 수정 연산에는 수정 전 텍스트의 문자열이 들어가지 않는다.
  */
 export function align(modelText: string, candidate: string): Alignment | null {
-  const a = tokenize(modelText);
-  const b = tokenize(candidate);
+  return alignTokens(modelText, tokenize(modelText), candidate, tokenize(candidate));
+}
+
+function alignTokens(
+  modelText: string,
+  a: Token[],
+  candidate: string,
+  b: Token[],
+): Alignment | null {
   const n = a.length;
   const m = b.length;
   if (n === 0 || m === 0 || n * m > MAX_CELLS) return null;
@@ -95,7 +110,11 @@ export function align(modelText: string, candidate: string): Alignment | null {
   const regionEnd = a[last[0]]!.end;
 
   let matchedChars = 0;
-  for (const [ai] of pairs) matchedChars += a[ai]!.t.length;
+  let matchedWords = 0;
+  for (const [ai] of pairs) {
+    matchedChars += a[ai]!.t.length;
+    if (/[\p{L}\p{N}]/u.test(a[ai]!.t)) matchedWords++;
+  }
   let regionChars = 0;
   for (let k = first[0]; k <= last[0]; k++) regionChars += a[k]!.t.length;
   let candChars = 0;
@@ -103,6 +122,7 @@ export function align(modelText: string, candidate: string): Alignment | null {
   const ratio = (2 * matchedChars) / (regionChars + candChars);
 
   const ops: EditOpRecord[] = [];
+  const candidateRanges: Array<[number, number]> = [];
   const pushOp = (aFrom: number, aTo: number, bFrom: number, bTo: number): boolean => {
     const [da, db] = trimRange(modelText, aFrom, aTo);
     const [ia, ib] = trimRange(candidate, bFrom, bTo);
@@ -117,6 +137,7 @@ export function align(modelText: string, candidate: string): Alignment | null {
     } else {
       ops.push({ op: "replace", position: da, targetLength: db - da, newText: inserted, category });
     }
+    candidateRanges.push([ia, ib]);
     return true;
   };
 
@@ -132,14 +153,27 @@ export function align(modelText: string, candidate: string): Alignment | null {
   // 정렬 구간 뒤에 사용자가 덧붙인 글
   pushOp(regionEnd, regionEnd, b[last[1]]!.end, candidate.length);
 
-  return { ratio, regionStart, regionEnd, ops, innerOps };
+  return { ratio, regionStart, regionEnd, ops, candidateRanges, matchedWords, innerOps };
 }
 
 /** 여러 모델 턴 가운데 후보와 가장 많이 겹치는 정렬을 고른다. */
 export function bestAlignment(modelTexts: string[], candidate: string): Alignment | null {
+  const b = tokenize(candidate);
+  if (b.length === 0) return null;
   let best: Alignment | null = null;
-  for (const text of modelTexts) {
-    const al = align(text, candidate);
+  let budget = MAX_TOTAL_CELLS;
+  // 고쳐 쓰는 대상은 대개 최근 답변이므로 뒤에서부터 본다.
+  for (let k = modelTexts.length - 1; k >= 0 && budget > 0; k--) {
+    const text = modelTexts[k]!;
+    const a = tokenize(text);
+    const known = new Set(a.map((tok) => tok.t));
+    let shared = 0;
+    for (const tok of b) if (known.has(tok.t)) shared++;
+    if (shared / b.length < MIN_TOKEN_OVERLAP) continue;
+    const cells = a.length * b.length;
+    if (cells > budget) continue;
+    budget -= cells;
+    const al = alignTokens(text, a, candidate, b);
     if (al && (!best || al.ratio > best.ratio)) best = al;
   }
   return best;

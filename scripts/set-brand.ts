@@ -36,6 +36,36 @@ const requested = flag("--clear")
   ? { name: "", nameKo: "" }
   : { name: option("--name"), nameKo: option("--name-ko") };
 
+// The name is written into URLs, identifiers and the regular expressions built below.
+const NAME_SHAPE = /^[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*$/;
+const NAME_KO_SHAPE = /^[가-힣A-Za-z0-9]+(?: [가-힣A-Za-z0-9]+)*$/;
+function usageError(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+if (!flag("--clear")) {
+  if (
+    requested.name !== undefined &&
+    (requested.name.length > 40 || !NAME_SHAPE.test(requested.name))
+  ) {
+    usageError(
+      '--name needs English letters and digits, starting with a letter, with single spaces between words (for example "Dureon").',
+    );
+  }
+  if (
+    requested.nameKo !== undefined &&
+    (requested.nameKo.length > 40 || !NAME_KO_SHAPE.test(requested.nameKo))
+  ) {
+    usageError(
+      '--name-ko needs Korean or English letters and digits, with single spaces between words (for example "두레온").',
+    );
+  }
+}
+// An empty applied name would match everywhere and rewrite the whole tree.
+if (!NAME_SHAPE.test(brand.applied.name) || !NAME_KO_SHAPE.test(brand.applied.nameKo)) {
+  usageError("brand.json: `applied` must hold the name that is written in the tree now.");
+}
+
 if (requested.name === undefined && requested.nameKo === undefined) {
   console.log(
     [
@@ -141,7 +171,8 @@ const BINARY =
   /\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|otf|mp4|mov|webm|zip|gz|pdf|sqlite|node|wasm)$/i;
 const CATALOG = /^apps\/[^/]+\/src\/i18n\/translations\/[^/]+\.json$/;
 
-const listed = NodeChildProcess.spawnSync("git", ["ls-files", "-co", "--exclude-standard", "-z"], {
+// Tracked files only: notes, build output and other untracked files are not this script's to edit.
+const listed = NodeChildProcess.spawnSync("git", ["ls-files", "-z"], {
   cwd: root,
   encoding: "utf8",
   maxBuffer: 256 * 1024 * 1024,
@@ -298,9 +329,19 @@ for (const app of translationApps) {
   if (unmatched > 0) failed = true;
 }
 
-if (!dryRun) {
+if (failed) {
+  // brand.json keeps the old name so that the same command, run again, finishes the catalogs.
+  console.error(
+    "Not finished. Fix the error above and run the same command again with --force. brand.json was left unchanged.",
+  );
+  process.exitCode = 1;
+} else if (!dryRun) {
   const next: BrandFile = { ...chosen, placeholder: brand.placeholder, applied: target };
   NodeFS.writeFileSync(brandPath, `${JSON.stringify(next, null, 2)}\n`);
   console.log(`brand.json: ${target.name} / ${target.nameKo}`);
+  if (changed.length > 0) {
+    console.log(
+      "The text sent to agents changed length. In apps/server run `vp test run src/provider/AgentContextBudget.test.ts` and copy the measured values into src/provider/agentContextBudget.json.",
+    );
+  }
 }
-if (failed) process.exitCode = 1;

@@ -1,15 +1,22 @@
 // @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics globalDate:off -- the queue in @t3tools/donation takes plain Date values.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
-import { DonationStore, policyProviderForDriver, previewThread } from "./DonationStore.ts";
+import {
+  DONATION_CONSENT_VERSION,
+  DonationStore,
+  policyProviderForDriver,
+  previewThread,
+} from "./DonationStore.ts";
 
 const ASSISTANT =
   "서울의 인구는 약 1200만 명입니다. 대한민국의 수도이며 한강이 도시를 가로지릅니다.";
 
-const newStore = () =>
-  new DonationStore(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-store-")));
+const newDir = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-store-"));
+const newStore = () => new DonationStore(newDir());
+const consent = (store: DonationStore) => store.acceptConsent(DONATION_CONSENT_VERSION, 0);
 
 it("queues nothing until the person consents and turns the thread on", () => {
   const store = newStore();
@@ -24,7 +31,7 @@ it("queues nothing until the person consents and turns the thread on", () => {
 
   expect(capture("thread-1")).toEqual([]);
   expect(store.setThreadEnabled("thread-1", true)).toBe(false);
-  store.acceptConsent();
+  consent(store);
   expect(store.setThreadEnabled("thread-1", true)).toBe(true);
 
   expect(capture("thread-2")).toEqual([]);
@@ -45,14 +52,90 @@ it("queues nothing until the person consents and turns the thread on", () => {
     },
   ]);
 
+  // The id that leaves the device is a random one, not the thread id.
+  expect(JSON.stringify(store.queue.list().map((item) => item.record))).not.toContain("thread-1");
+
+  // Turning the thread off also takes back what it still had waiting.
   store.setThreadEnabled("thread-1", false);
   expect(capture("thread-1")).toEqual([]);
-  expect(store.state().queue).toHaveLength(1);
+  expect(store.state().queue).toHaveLength(0);
+});
+
+it("drops waiting items when consent is outdated, revoked, or their message changed", () => {
+  const store = newStore();
+  expect(store.acceptConsent("consent-v0", 0)).toBe(false);
+  expect(store.state().consented).toBe(false);
+  consent(store);
+  store.setThreadEnabled("a", true);
+  store.setThreadEnabled("b", true);
+  const capture = (threadId: string, messageId: string) =>
+    store.capture({
+      threadId,
+      messageId,
+      text: "직접 쓴 질문입니다",
+      driverKind: "codex",
+      priorAssistantTexts: [],
+      nowMs: 0,
+    });
+  capture("a", "m1");
+  capture("a", "m2");
+  capture("b", "m3");
+  expect(store.forgetMessages(["m1"])).toBe(1);
+  expect(store.forgetThread("b")).toBe(1);
+  expect(store.state().queue.map((entry) => entry.threadId)).toEqual(["a"]);
+
+  // An item collected under another consent text never leaves.
+  const stale = store.queue.list()[0]!;
+  store.queue.enqueue({ ...stale.record, consentVersion: "consent-v0" }, new Date(0), "a");
+  expect(store.dropStale()).toBe(1);
+
+  store.revokeConsent();
+  expect(store.state()).toMatchObject({ consented: false, enabledThreadIds: [], queue: [] });
+  consent(store);
+  expect(store.isEnabled("a")).toBe(false);
+});
+
+it("refuses unsafe endpoints and keeps one donor key per collection server", () => {
+  const store = newStore();
+  expect(store.setEndpoint("http://example.com")).toBe(false);
+  expect(store.setEndpoint("https://user:pw@example.com")).toBe(false);
+  expect(store.setEndpoint("not a url")).toBe(false);
+  expect(store.endpoint()).toBeNull();
+  expect(store.setEndpoint(" https://collect.example/api ")).toBe(true);
+  expect(store.endpoint()).toBe("https://collect.example/api");
+
+  const key = store.donorKey("https://collect.example/api");
+  expect(store.donorKey("https://collect.example/other")).toBe(key);
+  expect(store.donorKey("https://elsewhere.example")).not.toBe(key);
+});
+
+it("starts over instead of failing when a stored file is unreadable", () => {
+  const dir = newDir();
+  const first = new DonationStore(dir);
+  consent(first);
+  first.setThreadEnabled("t", true);
+  NodeFS.writeFileSync(NodePath.join(dir, "donation", "state.json"), "{ broken", "utf8");
+  NodeFS.writeFileSync(NodePath.join(dir, "donation", "queue.json"), "[ broken", "utf8");
+  const second = new DonationStore(dir);
+  expect(second.state()).toMatchObject({ consented: false, enabledThreadIds: [], queue: [] });
+});
+
+it("skips slash commands and drivers nobody checked", () => {
+  const store = newStore();
+  consent(store);
+  store.setThreadEnabled("t", true);
+  const capture = (text: string, driverKind: string) =>
+    store.capture({ threadId: "t", text, driverKind, priorAssistantTexts: [], nowMs: 0 });
+  expect(capture("/compact keep recent errors", "codex")).toEqual([]);
+  for (const driverKind of ["opencode", "pi", "kiro", "some-new-driver"]) {
+    expect(policyProviderForDriver(driverKind)).toBeNull();
+    expect(capture("수집되면 안 되는 질문", driverKind)).toEqual([]);
+  }
 });
 
 it("keeps model output out of the queue and tags answer-dependent signals for evaluation only", () => {
   const store = newStore();
-  store.acceptConsent();
+  consent(store);
   store.setThreadEnabled("t", true);
   const capture = (text: string) =>
     store.capture({
@@ -85,7 +168,7 @@ it("never collects from xAI drivers or from a provider it cannot resolve", () =>
   expect(policyProviderForDriver(undefined)).toBeNull();
 
   const store = newStore();
-  store.acceptConsent();
+  consent(store);
   store.setThreadEnabled("t", true);
   for (const driverKind of ["grok", "cursor", undefined]) {
     expect(
@@ -121,7 +204,7 @@ it("previews what a thread would send without queueing anything", () => {
 
 it("leaves pasted ranges out and keeps what was typed around them", () => {
   const store = newStore();
-  store.acceptConsent();
+  consent(store);
   store.setThreadEnabled("t", true);
   const typed = "이 글을 세 줄로 요약해줘: ";
   const pasted = "다른 곳에서 복사해 온 긴 문단입니다. 출처를 알 수 없습니다.";

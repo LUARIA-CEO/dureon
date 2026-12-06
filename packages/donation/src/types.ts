@@ -71,6 +71,15 @@ export interface PiiRemovalInfo {
   email: number;
   card: number;
   account: number;
+  /** 여권번호처럼 주민등록번호가 아닌 신분 번호 */
+  otherId: number;
+  /** 비밀번호, 서비스 키, 토큰 */
+  secret: number;
+  url: number;
+  ip: number;
+  address: number;
+  /** 파일 경로 안의 컴퓨터 사용자 이름 */
+  path: number;
 }
 
 /**
@@ -88,7 +97,7 @@ export interface OutboundRecord {
   usageTag: "train" | "eval_only";
   policyVersion: string;
   consentVersion: string;
-  /** 기기에서 만든 세션 식별자. 계정 정보와 무관하다 */
+  /** 대화 식별자가 아니다. 기부를 켤 때 기기에서 새로 뽑는 임의 값이라 계정과 이어지지 않는다 */
   sessionId: string;
   inputSource: { typedChars: number; pastedChars: number };
   similarityCheck: SimilarityCheckInfo;
@@ -101,5 +110,9 @@ export interface QueueItem {
   id: string;
   /** 이 시각 전에는 전송 대상이 아니다. 그사이 사용자가 확인하고 지울 수 있다 */
   heldUntil: string;
+  /** 이 항목이 나온 대화. 끈 대화의 대기분을 거두는 데만 쓰고 서버로 보내지 않는다 */
+  threadId?: string;
+  /** 이 항목이 나온 메시지. 대기 중에 고치거나 취소한 메시지의 항목을 거두는 데만 쓴다 */
+  messageId?: string;
   record: OutboundRecord;
 }

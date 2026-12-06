@@ -36,6 +36,11 @@ export interface Thresholds {
   similarity: number;
 }
 
+/** 이보다 긴 입력은 처리하지 않는다. 사람이 한 번에 쳐서 넣는 글의 길이가 아니다. */
+export const MAX_INPUT_CHARS = 50_000;
+/** 수정본으로 보려면 모델 출력과 겹치는 낱말이 이만큼은 있어야 한다. "네, 고마워." 같은 짧은 답을 거른다. */
+const MIN_REVISION_WORDS = 3;
+
 // 임시 값이다. 엔진 프로토타입의 측정 결과가 나오면 고친다.
 export const DEFAULT_THRESHOLDS: Thresholds = {
   revisionLow: 0.4,
@@ -57,6 +62,17 @@ function normalizeSpans(input: UserInput): InputSpan[] {
     return [{ start: 0, length: input.text.length, source: "typed" }];
   }
   return [...input.spans].sort((x, y) => x.start - y.start);
+}
+
+/** 구간 [from, to) 안에 붙여넣은 글자(공백 제외)가 있는지. */
+function hasPastedChars(text: string, spans: InputSpan[], from: number, to: number): boolean {
+  for (const s of spans) {
+    if (s.source !== "pasted") continue;
+    const a = Math.max(from, s.start);
+    const b = Math.min(to, s.start + s.length);
+    if (a < b && /\S/.test(text.slice(a, b))) return true;
+  }
+  return false;
 }
 
 function baseRecord(
@@ -102,6 +118,7 @@ export function processUserInput(
 ): OutboundRecord[] {
   // 수집 제외 사업자는 아무것도 만들지 않는다.
   if (providerClassOf(ctx.policy, ctx.provider) === "excluded") return [];
+  if (input.text.length > MAX_INPUT_CHARS) return [];
 
   const spans = normalizeSpans(input);
   const inputSource = { typedChars: 0, pastedChars: 0 };
@@ -109,6 +126,9 @@ export function processUserInput(
     if (s.source === "typed") inputSource.typedChars += s.length;
     else inputSource.pastedChars += s.length;
   }
+
+  // 직접 친 글이 없으면 만들 것이 없다.
+  if (inputSource.typedChars === 0) return [];
 
   const index = buildModelIndex(modelTexts);
   const th = ctx.thresholds;
@@ -124,18 +144,26 @@ export function processUserInput(
       return [];
     }
     // 정렬 구간 안쪽을 고친 경우만 수정본이다. 인용 앞뒤에 글을 덧붙인 것은 일반 지시로 처리한다.
-    if (al && al.ratio >= th.revisionLow && al.innerOps > 0) {
+    if (
+      al &&
+      al.ratio >= th.revisionLow &&
+      al.innerOps > 0 &&
+      al.matchedWords >= MIN_REVISION_WORDS
+    ) {
       const tag = usageTagFor(ctx.policy, ctx.provider, "edit_op");
       if (tag === "excluded") return [];
       const records: OutboundRecord[] = [];
       let checked = 0;
       let dropped = 0;
       const prepared: Array<{ op: (typeof al.ops)[number]; pii: PiiRemovalInfo }> = [];
-      for (const op of al.ops) {
+      for (const [k, op] of al.ops.entries()) {
         if (op.newText === undefined) {
           prepared.push({ op, pii: emptyPiiInfo() });
           continue;
         }
+        // 새 글에 붙여넣은 글자가 섞였으면 직접 쓴 것이라고 할 수 없으므로 연산째로 뺀다.
+        const [from, to] = al.candidateRanges[k]!;
+        if (hasPastedChars(input.text, spans, from, to)) continue;
         checked++;
         if (
           containment(op.newText, index) >= th.similarity ||

@@ -1,8 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- this engine is plain TypeScript with no Effect dependency.
 // @effect-diagnostics globalDate:off -- this engine is plain TypeScript with no Effect dependency.
 // 수집 게이트웨이 (참조 구현). 클라이언트의 전송기가 보내는 레코드를 받는다.
-// 관리용 경로(/v1/admin/*)에는 인증이 없다. 개발용으로만 쓰고, 운영에서는 인증과 접근 통제를 붙인다.
+// 관리용 경로(/v1/admin/*)는 관리 토큰을 준 때만 열린다. 운영에서는 제대로 된 인증과 접근 통제를 붙인다.
 
+import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 
 import type { CollectionPolicy } from "../policy.ts";
@@ -30,7 +31,7 @@ function reply(res: NodeHttp.ServerResponse, status: number, body: unknown): voi
 
 export function createGateway(
   store: Store,
-  opts: { policy?: CollectionPolicy; now?: () => Date } = {},
+  opts: { policy?: CollectionPolicy; now?: () => Date; adminToken?: string } = {},
 ): NodeHttp.Server {
   let policy = opts.policy ?? DEFAULT_POLICY;
   const now = opts.now ?? (() => new Date());
@@ -63,6 +64,15 @@ export function createGateway(
       }
       if (route === "GET /v1/me") return reply(res, 200, store.summary(donorKey));
 
+      if (url.pathname.startsWith("/v1/admin/")) {
+        const given = Buffer.from(String(req.headers["x-admin-token"] ?? ""));
+        const wanted = Buffer.from(opts.adminToken ?? "");
+        const allowed =
+          wanted.length >= 16 &&
+          given.length === wanted.length &&
+          NodeCrypto.timingSafeEqual(given, wanted);
+        if (!allowed) return reply(res, 403, { error: "관리 토큰이 없다" });
+      }
       if (route === "POST /v1/admin/versions") {
         const body = await readJson(req);
         const purpose = body.purpose === "eval" ? "eval" : "train";

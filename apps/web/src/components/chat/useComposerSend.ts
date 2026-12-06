@@ -168,7 +168,7 @@ import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 import type { usePendingThreadRequests } from "./usePendingThreadRequests";
 import type { useQueuedRunEdit } from "./useQueuedRunEdit";
-import { takePastedRanges } from "../donation/pasteTracker";
+import { outgoingPastedRanges } from "../donation/pasteTracker";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
@@ -1640,7 +1640,7 @@ export function useComposerSend(input: ComposerSendInput) {
           message: {
             messageId: messageIdForSend,
             role: "user",
-            pastedRanges: takePastedRanges(outgoingMessageText),
+            pastedRanges: outgoingPastedRanges(messageTextForSend, outgoingMessageText),
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
               text: outgoingMessageText,

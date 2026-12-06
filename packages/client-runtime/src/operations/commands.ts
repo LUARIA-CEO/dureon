@@ -895,6 +895,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   }
 
   const requestedMode = input.dispatchMode ?? "auto";
+  const usesFallbackText =
+    input.manualContinuationOfRunId !== undefined &&
+    input.message.text.trim().length === 0 &&
+    attachments.length === 0;
   if (requestedMode === "start") {
     return yield* dispatchMessage(
       {
@@ -907,13 +911,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ...(input.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: input.manualContinuationOfRunId }),
-        text:
-          input.manualContinuationOfRunId !== undefined &&
-          input.message.text.trim().length === 0 &&
-          attachments.length === 0
-            ? MANUAL_CONTINUATION_FALLBACK_TEXT
-            : input.message.text,
-        ...(input.message.pastedRanges?.length ? { pastedRanges: input.message.pastedRanges } : {}),
+        text: usesFallbackText ? MANUAL_CONTINUATION_FALLBACK_TEXT : input.message.text,
+        ...(usesFallbackText || input.message.pastedRanges === undefined
+          ? {}
+          : { pastedRanges: input.message.pastedRanges }),
         ...(context ? { context } : {}),
         ...(input.message.idleCompaction === undefined
           ? {}
@@ -945,7 +946,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       messageId: input.message.messageId,
       text: input.message.text,
-      ...(input.message.pastedRanges?.length ? { pastedRanges: input.message.pastedRanges } : {}),
+      ...(input.message.pastedRanges === undefined
+        ? {}
+        : { pastedRanges: input.message.pastedRanges }),
       ...(context ? { context } : {}),
       ...(input.message.idleCompaction === undefined
         ? {}

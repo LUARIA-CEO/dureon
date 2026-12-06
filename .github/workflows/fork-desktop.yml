@@ -1,4 +1,4 @@
-name: Dureon desktop build
+name: Fork desktop build
 
 # Builds this fork's installers on demand and keeps them as run artifacts. It
 # publishes nothing. macOS needs Xcode 26 or later for the Apple Speech helper,
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dureon-desktop-${{ github.ref }}
+  group: fork-desktop-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -137,7 +137,7 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dureon-${{ matrix.platform }}-${{ matrix.arch }}
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
             release/*.dmg
             release/*.zip

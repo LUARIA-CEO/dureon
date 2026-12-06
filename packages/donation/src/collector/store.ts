@@ -215,7 +215,8 @@ export class Store {
       const usageTag: UsageTag =
         serverTag === "eval_only" || r.usageTag === "eval_only" ? "eval_only" : "train";
       const body = { content: r.content, editOp: r.editOp, preference: r.preference };
-      const recordId = sha(JSON.stringify([r.recordType, r.provider, body]));
+      // 같은 글을 두 사람이 보내도 각자의 레코드가 되게 가명 식별자를 함께 넣는다.
+      const recordId = sha(JSON.stringify([pseudonym, r.recordType, r.provider, body]));
       if (this.state.records[recordId]) return { accepted: false, recordId, reason: "duplicate" };
       this.state.records[recordId] = {
         recordId,
