@@ -14191,6 +14191,7 @@
   "b56e9401514cd4dd": "Nie udało się ukończyć konfiguracji",
   "33d42c9d59f5feb3": "Nie udało się zapisać ustawień. Spróbuj ponownie.",
   "271368293f28803c": "Witamy",
+  "7f425e544a71b076": "Donation",
   "20ef7845b99603bb": "Importowanie…",
   "e15b25bd53fb80a4": [
     [
@@ -14266,9 +14267,15 @@
   "812c1233db0c41e3": "Remote Access jest włączone, ale aplikacja nie może uzyskać dostępu do tego komputera.",
   "2a87380f9cfca8b4": "Zalogowano. Udostępnij ten komputer, aby aplikacja miała do niego dostęp.",
   "1f756cddcf5cbbd2": "Nie udało się zapisać konfiguracji Codex",
-  "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
+  "b8d42226ebc5d50f": "Not installed yet. Installing takes a minute or two.",
+  "6ad3be18532bd3a7": "Sign in with the subscription you already use.",
+  "557ead7700d4205f": "Signing in…",
   "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
   "3bc215a0bf819a72": "Przygotowywanie polecenia...",
+  "8133aa133534e876": "Sign-in code",
+  "78d4435ab4fdc625": "Checking the sign-in. If nothing changes, close this panel and press Sign in again.",
+  "02f18d9b2c8522ff": "Code sent. This page updates by itself once you are signed in.",
+  "afde3bbb13b4d0b2": "The code is used once to sign in and is not saved by Dureon. Your sign-in stays with the agent's own app.",
   "f05e14274ba999ff": ["Zainstaluj: ", ["agent"]],
   "b4279af606b15e73": [
     [
@@ -14350,6 +14357,18 @@
     },
     "."
   ],
+  "de3841b5bcb3f527": "Connect the AI you already use. Signing in with your existing subscription is all it takes.",
+  "848a8f2e7caee288": [
+    "Donation starts off. In any conversation, use",
+    " ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Turn on donation"
+    },
+    " at the top right to give only what you type yourself."
+  ],
+  "efeb026565d2c7a9": "Donation settings",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "501ce2d99da8bfd1": "Aby rozpocząć, skonfiguruj jednego agenta.",
   "b33f35083757b42c": [
@@ -14423,6 +14442,11 @@
     " ",
     "w tym terminalu."
   ],
+  "324c6951cb85bcc7": "A sign-in page opens in your browser.",
+  "fd1a30c8ad019aff": "Sign in with the account and subscription you already use.",
+  "bde1fe2cf72c4e95": "If the page shows a code, copy it and paste it below.",
+  "730ad2cb033d0ee9": "Send",
+  "9371ec703ae6903b": "Installing with the official installer. It takes a minute or two, and sign-in comes next.",
   "9d9b9624c7bd95df": "Inne foldery",
   "cf0f6af764c149e2": [
     "Dodano do ",

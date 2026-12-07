@@ -109,6 +109,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ACPRegistryIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { QRCodeSvg } from "../ui/qr-code";
 import { ScrollArea } from "../ui/scroll-area";
@@ -302,6 +303,12 @@ export function WelcomePage({
                 .
               </T>
             </p>
+            <p className="mt-3 text-sm text-foreground">
+              <T>
+                Connect the AI you already use. Signing in with your existing subscription is all it
+                takes.
+              </T>
+            </p>
             <div className="mt-10 border-t border-border/60">
               <AgentsSection
                 environmentId={environmentId}
@@ -326,6 +333,20 @@ export function WelcomePage({
                   />
                 )}
               </div>
+              <WelcomeSection title={gt`Donation`}>
+                <div className="flex flex-wrap items-center gap-3 py-1.5">
+                  <p className="min-w-0 flex-1 text-sm text-foreground">
+                    <T>
+                      Donation starts off. In any conversation, use{" "}
+                      <strong className="font-medium">Turn on donation</strong> at the top right to
+                      give only what you type yourself.
+                    </T>
+                  </p>
+                  <Button size="xs" variant="outline" render={<Link to="/settings/donation" />}>
+                    <T>Donation settings</T>
+                  </Button>
+                </div>
+              </WelcomeSection>
               {showPhone && MOBILE_APP_URL ? <PhoneSection environmentId={environmentId} /> : null}
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -432,6 +453,7 @@ interface AgentTerminalSession {
   readonly providerInstanceId: ServerProvider["instanceId"];
   readonly cwd: string;
   readonly command: string;
+  readonly purpose: "install" | "signIn";
   readonly keybindings: ServerConfig["keybindings"];
 }
 
@@ -541,9 +563,24 @@ function AgentsSection({
             provider.driver,
             serverConfig.environment.platform.os,
           ),
+      purpose: provider.installed ? "signIn" : "install",
       keybindings: serverConfig.keybindings,
     });
   };
+
+  // The panel follows the agent: an install moves on to sign-in, and a ready agent closes it.
+  const sessionProvider =
+    terminalSession === null
+      ? undefined
+      : providers?.find((provider) => provider.instanceId === terminalSession.providerInstanceId);
+  const sessionState = sessionProvider === undefined ? null : stateOf(sessionProvider);
+  if (terminalSession !== null && sessionState === "ready") setTerminalSession(null);
+  else if (
+    sessionProvider !== undefined &&
+    terminalSession?.purpose === "install" &&
+    sessionState === "signIn"
+  )
+    openTerminal(sessionProvider);
 
   // "Use existing CLI" opens the CLI's terminal once Codex has checked the CLI.
   const cliProvider =
@@ -753,7 +790,7 @@ function AgentsSection({
       {isPrimary ? <CliPathSetup /> : null}
       {terminalSession !== null ? (
         <AgentInstallTerminal
-          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}
+          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}:${terminalSession.purpose}`}
           session={terminalSession}
           onCommandFinished={() =>
             void refreshProviders({
@@ -1344,16 +1381,20 @@ function AgentRow({
   const detail =
     state === "install"
       ? isInstallableDriver(provider.driver)
-        ? null
+        ? compact
+          ? null
+          : gt`Not installed yet. Installing takes a minute or two.`
         : gt`Not installed`
       : compact || state === "ready" || state === "checking"
         ? null
-        : state === "attention"
-          ? (provider.unavailableReason ??
-            brokenMessage ??
-            provider.message ??
-            getProviderSummary(provider, messages).headline)
-          : (brokenMessage ?? getProviderSummary(provider, messages).headline);
+        : state === "signIn" && isInstallableDriver(provider.driver) && brokenMessage === null
+          ? gt`Sign in with the subscription you already use.`
+          : state === "attention"
+            ? (provider.unavailableReason ??
+              brokenMessage ??
+              provider.message ??
+              getProviderSummary(provider, messages).headline)
+            : (brokenMessage ?? getProviderSummary(provider, messages).headline);
   return (
     <div className={cn("flex items-center gap-3", compact ? "min-h-9" : "min-h-10 py-1")}>
       <RowIcon>
@@ -1400,7 +1441,9 @@ function AgentInstallTerminal({
   readonly onCommandFinished: () => void;
   readonly onClose: () => void;
 }) {
-  const { command, cwd, driver, environmentId, keybindings, providerInstanceId } = session;
+  const { command, cwd, driver, environmentId, keybindings, providerInstanceId, purpose } = session;
+  const [loginCode, setLoginCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const gt = useGT();
   const [advancedTypography] = useLocalStorage(
@@ -1426,7 +1469,11 @@ function AgentInstallTerminal({
     threadId: AGENT_ONBOARDING_THREAD_ID,
   }).includes(terminalId);
   const commandStartedRef = useRef(false);
-  const handleCommandFinished = useEffectEvent(onCommandFinished);
+  const [commandFinished, setCommandFinished] = useState(false);
+  const handleCommandFinished = useEffectEvent(() => {
+    setCommandFinished(true);
+    onCommandFinished();
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell stays open after an install or sign-in, so its command exiting is the only signal to check the agent again
   useEffect(() => {
@@ -1474,9 +1521,10 @@ function AgentInstallTerminal({
         return;
       }
 
+      // The user's click on Sign in or Install is the go-ahead, so the fixed command runs at once.
       const wrote = await writeTerminal({
         environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
+        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: `${command}\r` },
       });
       if (activeSetupGenerationRef.current !== generation) return;
       setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
@@ -1526,7 +1574,11 @@ function AgentInstallTerminal({
               in this terminal.
             </T>
           ) : setupState === "ready" ? (
-            gt`Review the command, then press Enter to run it.`
+            purpose === "signIn" ? (
+              gt`Signing in…`
+            ) : (
+              gt`Installing…`
+            )
           ) : setupState === "openFailed" ? (
             gt`Could not open the setup terminal.`
           ) : (
@@ -1553,7 +1605,67 @@ function AgentInstallTerminal({
           </Button>
         </div>
       </div>
-      <div className="h-64">
+      {purpose === "signIn" ? (
+        <div className="space-y-3 border-b border-border/60 px-4 py-3 text-sm">
+          <ol className="list-decimal space-y-1 pl-5 text-foreground">
+            <li>
+              <T>A sign-in page opens in your browser.</T>
+            </li>
+            <li>
+              <T>Sign in with the account and subscription you already use.</T>
+            </li>
+            <li>
+              <T>If the page shows a code, copy it and paste it below.</T>
+            </li>
+          </ol>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const code = loginCode.trim();
+              if (code.length === 0 || !terminalReady) return;
+              setLoginCode("");
+              setCodeSent(true);
+              void writeTerminal({
+                environmentId,
+                input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: `${code}\r` },
+              });
+            }}
+          >
+            <Input
+              className="min-w-0 flex-1"
+              value={loginCode}
+              onChange={(event) => setLoginCode(event.target.value)}
+              placeholder={gt`Sign-in code`}
+              aria-label={gt`Sign-in code`}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={loginCode.trim().length === 0 || !terminalReady}
+            >
+              <T context="verb, sends a sign-in code">Send</T>
+            </Button>
+          </form>
+          <p className="text-xs text-muted-foreground">
+            {commandFinished
+              ? gt`Checking the sign-in. If nothing changes, close this panel and press Sign in again.`
+              : codeSent
+                ? gt`Code sent. This page updates by itself once you are signed in.`
+                : gt`The code is used once to sign in and is not saved by Dureon. Your sign-in stays with the agent's own app.`}
+          </p>
+        </div>
+      ) : (
+        <p className="border-b border-border/60 px-4 py-3 text-sm text-foreground">
+          <T>
+            Installing with the official installer. It takes a minute or two, and sign-in comes
+            next.
+          </T>
+        </p>
+      )}
+      <div className="h-48">
         {terminalReady ? (
           <TerminalViewport
             threadRef={threadRef}
