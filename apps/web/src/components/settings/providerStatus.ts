@@ -88,7 +88,8 @@ export function getProviderSummary(
       headline: authLabel
         ? resolve(msg`Not authenticated · ${{ method: authLabel }}`)
         : resolve(msg("Not authenticated")),
-      detail: provider.message ?? null,
+      // The CLI's own hint names terminal commands; Dureon signs in for the user instead.
+      detail: resolve(msg("Sign in with the subscription you already use.")),
     };
   }
   if (isAntigravitySignInUnchecked(provider)) {

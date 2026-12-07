@@ -189,7 +189,8 @@ function SettingsRouteLayout() {
         pathname === "/settings/providers" ||
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools" ||
-        pathname === "/settings/donation"
+        pathname === "/settings/donation" ||
+        pathname === "/settings/diagnostics"
       }
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {

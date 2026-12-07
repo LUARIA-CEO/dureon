@@ -861,7 +861,8 @@ function FindProjectsSection({
     useImportSourcesLabel(environmentId);
   const { providers, serverConfig } = useWelcomeAgents(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const [includeUsage, setIncludeUsage] = useState(true);
+  // Reading each agent's sign-in for usage limits is opt-in.
+  const [includeUsage, setIncludeUsage] = useState(false);
   const usageCheckboxId = `welcome-usage-access-${environmentId}`;
   const find = async () => {
     onFind();

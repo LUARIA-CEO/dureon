@@ -59,7 +59,11 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   // Access picks its environment on the page itself.
   "/settings/access",
   "/settings/about",
+  "/settings/open-source-licenses",
 ]);
+
+// Donation is not set per project, so with one machine there is nothing to choose.
+const SINGLE_MACHINE_HIDDEN_PATHS: ReadonlySet<string> = new Set(["/settings/donation"]);
 
 interface SettingsScopeMenuProps {
   readonly value: SettingsScopeSearch;
@@ -74,6 +78,7 @@ export function SettingsScopeSentence() {
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
   if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
+  if (SINGLE_MACHINE_HIDDEN_PATHS.has(pathname) && environments.length <= 1) return null;
   const props: SettingsScopeMenuProps = {
     value: scope.search,
     singleEnvironment: scope.singleEnvironment,

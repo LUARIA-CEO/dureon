@@ -41,7 +41,7 @@ describe("getProviderSummary", () => {
       }),
     ).toEqual({
       headline: "Not authenticated",
-      detail: "Run codex login.",
+      detail: "Sign in with the subscription you already use.",
     });
   });
 });

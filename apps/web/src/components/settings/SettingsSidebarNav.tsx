@@ -479,16 +479,20 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </div>
                   ))}
                 </div>
-                {showingAll && !showAllSettings ? null : (
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    className={cn("justify-start", !compactSearchOpen && "max-md:hidden")}
-                    onClick={() => setShowAllSettings(!showAllSettings)}
-                  >
-                    {showAllSettings ? gt`Show fewer settings` : gt`Show all settings`}
-                  </Button>
-                )}
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  className={cn("justify-start", !compactSearchOpen && "max-md:hidden")}
+                  onClick={() => {
+                    setShowAllSettings(!showingAll);
+                    // Leaving an advanced page is the only way back to the short list from it.
+                    if (showingAll && !isSimpleSettingsPath(activePath)) {
+                      handleSectionClick("/settings/general");
+                    }
+                  }}
+                >
+                  {showingAll ? gt`Show fewer settings` : gt`Show all settings`}
+                </Button>
               </div>
             )}
           </div>

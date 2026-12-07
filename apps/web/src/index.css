@@ -787,6 +787,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   body {
     @apply text-foreground relative;
   }
+  /* Korean wraps between words, not inside them. Set on the root only so it inherits and
+     element-level break utilities still win. */
+  :root:lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
 }
 
 @layer components {

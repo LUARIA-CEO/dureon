@@ -828,7 +828,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       void handleRevokeDesktopClientSession(sessionId);
     }
   };
-  const requestRevokeOtherClients = () => {
+  const [confirmingRevokeOthers, setConfirmingRevokeOthers] = useState(false);
+  const revokeOtherClientsConfirmed = () => {
+    setConfirmingRevokeOthers(false);
     const revokesConnectDevices =
       (connectDevices?.length ?? 0) > 0 ||
       desktopClientSessions.some(
@@ -840,6 +842,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       void handleRevokeOtherDesktopClients();
     }
   };
+  // Signing every other device out cannot be undone from here, so it always asks first.
+  const requestRevokeOtherClients = () => setConfirmingRevokeOthers(true);
   const tailscaleHttpsEndpoint = desktopAdvertisedEndpoints.find(isTailscaleHttpsEndpoint) ?? null;
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
     ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
@@ -1499,6 +1503,29 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               requestRevoke={requestConnectRevoke}
             />
           ) : null}
+          <AlertDialog open={confirmingRevokeOthers} onOpenChange={setConfirmingRevokeOthers}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{gt`Revoke all other clients?`}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  <T>
+                    Every other phone, browser, and app loses access now. This device stays
+                    connected. They can connect again with a new link.
+                  </T>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  <span className="[text-box:trim-both_cap_alphabetic]">
+                    <T>Cancel</T>
+                  </span>
+                </AlertDialogClose>
+                <Button variant="destructive" onClick={revokeOtherClientsConfirmed}>
+                  <span className="[text-box:trim-both_cap_alphabetic]">{gt`Revoke others`}</span>
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
           <RevokeConnectDeviceDialog
             request={pendingConnectRevoke}
             onClose={() => setPendingConnectRevoke(null)}

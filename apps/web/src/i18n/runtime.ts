@@ -23,6 +23,8 @@ function activateLocale(locale: string): void {
   if (snapshot.locale === locale && snapshot.formattingLocale === formattingLocale) return;
   snapshot = { locale, formattingLocale };
   setActiveLocale(locale);
+  // Screen readers, hyphenation and Korean word wrapping (index.css) follow <html lang>.
+  document.documentElement.lang = locale;
   for (const listener of listeners) listener();
 }
 

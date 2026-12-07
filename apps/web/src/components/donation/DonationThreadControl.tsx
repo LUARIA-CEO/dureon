@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
+import { HeartIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "~/state/query";
@@ -76,12 +77,13 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
         </Badge>
       ) : null}
       <Button
-        variant="ghost"
+        variant={enabled ? "ghost" : "outline"}
         size="xs"
         disabled={!allowed || pending}
         aria-pressed={enabled}
         onClick={() => void (enabled ? setEnabled(false) : turnOn())}
       >
+        {enabled ? null : <HeartIcon aria-hidden />}
         {enabled ? <T>Turn donation off</T> : <T>Turn donation on</T>}
       </Button>
       {dialogOpen ? (

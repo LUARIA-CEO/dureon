@@ -387,6 +387,10 @@ it("reads no agent history until Find my projects is pressed, which can also all
   expect(pageText()).toContain("Bring in your projects");
   expect(state.scan).not.toHaveBeenCalled();
 
+  // Usage stats read an agent's sign-in, so they stay off until the user ticks the box.
+  const usage = document.querySelector<HTMLElement>('label[for^="welcome-usage-access-"]');
+  expect(usage?.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => usage?.click());
   await click("Find my projects");
   expect(state.scan).toHaveBeenCalledWith({ environmentId: primaryId });
   expect(state.mutateProviderInstance).toHaveBeenCalledWith({
