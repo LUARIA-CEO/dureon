@@ -1667,6 +1667,8 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.donationGetState,
       refreshTrigger: ({ environmentId }) => donationRevision(environmentId),
     }),
+    /** Bump after anything that may queue a donation, such as sending a message, to reread it. */
+    donationRevision,
     donationCommand: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:donation-command",
       tag: WS_METHODS.donationCommand,

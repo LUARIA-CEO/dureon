@@ -1688,7 +1688,7 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         turnStartSucceeded = true;
         // 기부를 켠 대화라면 서버가 이 메시지를 대기열에 넣었으니 머리글의 대기 수를 바로 갱신한다.
-        appAtomRegistry.refresh(serverEnvironment.donationState({ environmentId, input: {} }));
+        appAtomRegistry.update(serverEnvironment.donationRevision(environmentId), (n) => n + 1);
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
