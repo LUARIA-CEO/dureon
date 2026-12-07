@@ -177,7 +177,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     .toSorted()[0];
   const sendStatus =
     state.endpoint === null
-      ? gt`Set the collection server address below first.`
+      ? gt`Set the collection server address first.`
       : readyCount > 0
         ? gt`${{ count: readyCount }} items can be sent now.`
         : nextHeldUntil !== undefined

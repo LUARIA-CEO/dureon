@@ -12061,7 +12061,6 @@
   ],
   "d86a21ed5f756072": "Ask the collection server to delete everything sent from this device, and remove everything waiting here? This cannot be undone.",
   "465600105fc596c4": "Loading data donation…",
-  "3f986596d122611c": "Set the collection server address below first.",
   "f44fc7d39fd56b5b": [["count"], " items can be sent now."],
   "e2b2a6661ff694a2": ["Nothing can be sent yet. The next item can be sent from ", ["time"], "."],
   "3d2d13f5185b89c9": "What is waiting may be sensitive. Allow an item above to send it.",
