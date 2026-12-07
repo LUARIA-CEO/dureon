@@ -29,9 +29,12 @@ const QUEUE_REFRESH_MS = 60_000;
 export function DonationThreadControl({
   threadRef,
   draft = false,
+  threadUpdatedAt = null,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly draft?: boolean;
+  /** Changes when a message is sent or a run starts or ends, which is when items get queued. */
+  readonly threadUpdatedAt?: string | null;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = threadRef;
@@ -54,6 +57,11 @@ export function DonationThreadControl({
     }, QUEUE_REFRESH_MS);
     return () => clearInterval(timer);
   }, [draft, refresh]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues a message while handling it, after the send call returns; the thread changing is the first sign of that
+  useEffect(() => {
+    if (draft || threadUpdatedAt === null) return;
+    refresh();
+  }, [draft, threadUpdatedAt, refresh]);
   // An environment whose server has no donation support answers nothing: show no control.
   if (data === null) return null;
 

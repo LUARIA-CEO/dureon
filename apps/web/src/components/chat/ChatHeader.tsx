@@ -59,6 +59,8 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
+  /** Changes when the thread does; the donation control rereads what was queued. */
+  activeThreadUpdatedAt?: string | null | undefined;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
@@ -84,6 +86,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
+  activeThreadUpdatedAt,
   activeProject,
   parentThreadLink,
   onOpenThread,
@@ -432,6 +435,7 @@ export const ChatHeader = memo(function ChatHeader({
         key={`${activeThreadEnvironmentId}:${activeThreadId}`}
         threadRef={activeThreadRef}
         draft={!isServerThread}
+        threadUpdatedAt={activeThreadUpdatedAt ?? null}
       />
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
