@@ -35,8 +35,8 @@ export function NoProjectsHero() {
               </EmptyTitle>
               <EmptyDescription>
                 {scratchTargetEnvironmentId === null
-                  ? gt`Add a project to start your first thread.`
-                  : gt`Add a project, or start without one.`}
+                  ? gt`A project is a folder on your computer. Add one and the AI can work on the files in it.`
+                  : gt`A project is a folder on your computer. Add one so the AI can work on its files, or just start chatting.`}
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
                 <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>

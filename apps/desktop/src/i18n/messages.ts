@@ -26,6 +26,12 @@ const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknow
   ru: () => import("./translations/ru.json", { with: { type: "json" } }),
   sv: () => import("./translations/sv.json", { with: { type: "json" } }),
   zh: () => import("./translations/zh.json", { with: { type: "json" } }),
+  id: () => import("./translations/id.json", { with: { type: "json" } }),
+  it: () => import("./translations/it.json", { with: { type: "json" } }),
+  th: () => import("./translations/th.json", { with: { type: "json" } }),
+  tr: () => import("./translations/tr.json", { with: { type: "json" } }),
+  vi: () => import("./translations/vi.json", { with: { type: "json" } }),
+  "zh-TW": () => import("./translations/zh-TW.json", { with: { type: "json" } }),
 };
 const SUPPORTED_LOCALES = [DEFAULT_LOCALE, ...Object.keys(CATALOGS)];
 

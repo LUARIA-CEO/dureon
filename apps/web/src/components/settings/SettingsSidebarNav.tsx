@@ -39,6 +39,8 @@ import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
@@ -57,7 +59,9 @@ import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
   searchSettings,
   revealSettingsSearchTarget,
+  isSimpleSettingsPath,
   settingsNavGroups,
+  SIMPLE_SETTINGS_NAV_GROUPS,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsPath,
@@ -139,6 +143,8 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
+const SHOW_ALL_SETTINGS_STORAGE_KEY = "dureon:settings:show-all";
+
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
@@ -154,10 +160,18 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(
+  const allNavGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
     useHasMcpGatewayEnvironment(),
   );
+  const [showAllSettings, setShowAllSettings] = useLocalStorage(
+    SHOW_ALL_SETTINGS_STORAGE_KEY,
+    false,
+    Schema.Boolean,
+  );
+  // A link straight to a section outside the short list shows the full list, so it is not hidden.
+  const showingAll = showAllSettings || !isSimpleSettingsPath(activePath);
+  const navGroups = showingAll ? allNavGroups : SIMPLE_SETTINGS_NAV_GROUPS;
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -465,6 +479,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </div>
                   ))}
                 </div>
+                {showingAll && !showAllSettings ? null : (
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    className={cn("justify-start", !compactSearchOpen && "max-md:hidden")}
+                    onClick={() => setShowAllSettings(!showAllSettings)}
+                  >
+                    {showAllSettings ? gt`Show fewer settings` : gt`Show all settings`}
+                  </Button>
+                )}
               </div>
             )}
           </div>

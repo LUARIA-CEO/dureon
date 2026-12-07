@@ -1,6 +1,23 @@
 {
   "defaultLocale": "en",
-  "locales": ["de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"],
+  "locales": [
+    "de",
+    "es",
+    "fr",
+    "ja",
+    "ko",
+    "pl",
+    "pt-BR",
+    "ru",
+    "sv",
+    "zh",
+    "id",
+    "it",
+    "th",
+    "tr",
+    "vi",
+    "zh-TW"
+  ],
   "src": ["src/**/*.ts", "!**/*.test.ts"],
   "files": {
     "gt": {

@@ -190,6 +190,26 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
 ];
 
+/** The short list shown until someone asks for every setting; search still finds the rest. */
+export const SIMPLE_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+  {
+    heading: msg("Settings"),
+    headingHidden: true,
+    paths: [
+      "/settings/donation",
+      "/settings/providers",
+      "/settings/general",
+      "/settings/appearance",
+      "/settings/about",
+    ],
+  },
+];
+
+export const isSimpleSettingsPath = (path: string) =>
+  SIMPLE_SETTINGS_NAV_GROUPS.some((group) =>
+    group.paths.some((to) => path === to || path.startsWith(`${to}/`)),
+  );
+
 /**
  * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
  * Tools only when some environment has the Labs MCP gateway on.
@@ -837,7 +857,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: [
       msg(
-        "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
+        "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska polish polski italian italiano turkish türkçe vietnamese tiếng việt thai ไทย indonesian bahasa indonesia traditional 繁體 sprache idioma langue lingua dil ngôn ngữ ภาษา 语言 語言 言語 언어 язык",
       ),
     ],
   },

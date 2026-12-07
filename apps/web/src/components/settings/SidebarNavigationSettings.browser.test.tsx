@@ -22,17 +22,17 @@ describe("SidebarNavigationSettings", () => {
     await page.viewport(900, 600);
     await using screen = await render(<SidebarNavigationSettings />);
 
-    const trigger = screen.getByRole("button", { name: "Navigation entries: 3 of 3 on" });
+    const trigger = screen.getByRole("button", { name: "Navigation entries: 0 of 3 on" });
     await expect.element(trigger).toBeVisible();
     await userEvent.click(trigger);
 
     const issuesItem = page.getByRole("menuitemcheckbox", { name: "Issues" });
-    await expect.element(issuesItem).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(issuesItem);
     await expect.element(issuesItem).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(issuesItem);
+    await expect.element(issuesItem).toHaveAttribute("aria-checked", "true");
 
     await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 2 of 3 on" }))
+      .element(screen.getByRole("button", { name: "Navigation entries: 1 of 3 on" }))
       .toBeVisible();
 
     await userEvent.keyboard("{Escape}");
