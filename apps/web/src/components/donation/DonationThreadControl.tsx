@@ -87,7 +87,9 @@ export function DonationThreadControl({
 
   const enabled = data.enabledThreadIds.includes(threadId);
   const waitingHere = data.queue.filter((entry) => entry.threadId === threadId).length;
-  const ready = data.queue.filter((entry) => isDonationItemDue(entry, nowMs)).length;
+  // The thread changes after an item is queued, so its time is never earlier than "now" was then.
+  const dueAt = Math.max(nowMs, threadUpdatedAt === null ? 0 : Date.parse(threadUpdatedAt));
+  const ready = data.queue.filter((entry) => isDonationItemDue(entry, dueAt)).length;
 
   const setEnabled = async (next: boolean) => {
     setPending(true);
