@@ -32,6 +32,7 @@ import {
   DONATION_SENSITIVE_LABELS,
   DONATION_USAGE_LABELS,
   donationProviderName,
+  isDonationItemDue,
 } from "./donationLabels";
 
 function DonationEnvironmentSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
@@ -53,15 +54,22 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
   const [withdrawal, setWithdrawal] = useState<DonationWithdrawReport | null>(null);
   const state = query.data;
   const refreshState = query.refresh;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues records as turns are sent, which no command of this client reports
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues records as turns are sent and items become sendable as time passes; no command of this client reports either
   useEffect(() => {
     refreshState();
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+      refreshState();
+    }, 60_000);
+    return () => clearInterval(timer);
   }, [refreshState]);
 
   const run = async (input: DonationCommand) => {
     setPending(true);
     const result = await runCommand({ environmentId, input });
     setPending(false);
+    setNowMs(Date.now());
     if (result._tag === "Success") return result.value;
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -162,6 +170,21 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     );
   }
   const endpoint = endpointDraft ?? state.endpoint ?? "";
+  const readyCount = state.queue.filter((entry) => isDonationItemDue(entry, nowMs)).length;
+  const nextHeldUntil = state.queue
+    .filter((entry) => entry.sensitive.length === 0 || entry.approved)
+    .map((entry) => entry.heldUntil)
+    .toSorted()[0];
+  const sendStatus =
+    state.endpoint === null
+      ? gt`Set the collection server address below first.`
+      : readyCount > 0
+        ? gt`${{ count: readyCount }} items can be sent now.`
+        : nextHeldUntil !== undefined
+          ? gt`Nothing can be sent yet. The next item can be sent from ${{ time: formatDateTimeTimestamp(nextHeldUntil, timestampFormat) }}.`
+          : state.queue.length > 0
+            ? gt`What is waiting may be sensitive. Allow an item above to send it.`
+            : null;
   return (
     <>
       <SettingsSection
@@ -363,14 +386,19 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
           title={gt`Send what can be sent`}
           description={
             report === null
-              ? gt`Sends the items whose waiting time has passed. Nothing is sent until you press this.`
+              ? [
+                  gt`Sends the items whose waiting time has passed. Nothing is sent until you press this.`,
+                  sendStatus,
+                ]
+                  .filter((part) => part !== null)
+                  .join(" ")
               : sendReportText(report)
           }
           control={
             <Button
               variant="outline"
               size="sm"
-              disabled={!allowed || pending || state.endpoint === null || state.queue.length === 0}
+              disabled={!allowed || pending || state.endpoint === null || readyCount === 0}
               onClick={() => void send()}
             >
               <T>Send what can be sent</T>
@@ -463,7 +491,8 @@ export function DonationSettingsPanel() {
         <T>
           Donation is off until you turn it on for a thread, from that thread&apos;s header. A
           thread with donation on queues only text you typed yourself; AI answers and pasted text
-          are never sent. Queued items stay on this device until you send them from this page.
+          are never sent. Queued items stay on this device until you send them, from this page or
+          from the thread&apos;s header.
         </T>
       </p>
       {environment ? (

@@ -1,6 +1,10 @@
 import type { DonationQueueEntry, DonationRecordSummary } from "@t3tools/contracts";
 import { msg, type Msg } from "gt-react";
 
+/** Whether the server would send this item now. Matches `OutboundQueue.due`. */
+export const isDonationItemDue = (entry: DonationQueueEntry, nowMs: number) =>
+  Date.parse(entry.heldUntil) <= nowMs && (entry.sensitive.length === 0 || entry.approved);
+
 export const DONATION_RECORD_TYPE_LABELS: Readonly<
   Record<DonationRecordSummary["recordType"], string | Msg>
 > = {

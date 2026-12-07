@@ -4,9 +4,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { HeartIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -15,22 +16,70 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { DonationConsentDialog } from "./DonationConsentDialog";
+import { isDonationItemDue } from "./donationLabels";
 
-/** Header control that turns donation on or off for the open thread and shows when it is on. */
-export function DonationThreadControl({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+/** How often the header rereads the queue: the server adds items as messages are sent. */
+const QUEUE_REFRESH_MS = 60_000;
+
+/**
+ * Header control that turns donation on or off for the open thread, shows what it has waiting,
+ * and sends what can be sent. A draft has no thread on the server yet, so it only explains when
+ * donation can be turned on.
+ */
+export function DonationThreadControl({
+  threadRef,
+  draft = false,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly draft?: boolean;
+}) {
   const gt = useGT();
   const { environmentId, threadId } = threadRef;
   // Without a thread in the input, so every thread of the environment shares one cheap read.
-  const { data } = useEnvironmentQuery(
+  const { data, refresh } = useEnvironmentQuery(
     serverEnvironment.donationState({ environmentId, input: {} }),
   );
   const allowed = useAtomValue(serverEnvironment.donationCommand.permissionAtom(environmentId));
   const runCommand = useAtomCommand(serverEnvironment.donationCommand);
   const [pending, setPending] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues items as messages are sent and makes them sendable as time passes; no command of this client reports either
+  useEffect(() => {
+    if (draft) return;
+    refresh();
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+      refresh();
+    }, QUEUE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [draft, refresh]);
   // An environment whose server has no donation support answers nothing: show no control.
   if (data === null) return null;
+
+  if (draft) {
+    return (
+      <Button
+        variant="outline"
+        size="xs"
+        className="shrink-0"
+        onClick={() =>
+          toastManager.add({
+            type: "info",
+            title: gt`Send a first message, then turn donation on`,
+            description: gt`Donation is turned on for each thread from its header, once the thread has started. Only messages you type after that are queued.`,
+          })
+        }
+      >
+        <HeartIcon aria-hidden />
+        <T>Turn donation on</T>
+      </Button>
+    );
+  }
+
   const enabled = data.enabledThreadIds.includes(threadId);
+  const waitingHere = data.queue.filter((entry) => entry.threadId === threadId).length;
+  const ready = data.queue.filter((entry) => isDonationItemDue(entry, nowMs)).length;
 
   const setEnabled = async (next: boolean) => {
     setPending(true);
@@ -69,12 +118,62 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
     await setEnabled(true);
   };
 
+  const sendReady = async () => {
+    setPending(true);
+    const result = await runCommand({ environmentId, input: { type: "queue.send" } });
+    setPending(false);
+    if (result._tag === "Success") {
+      const report = result.value.sendReport;
+      if (report?.failure === undefined) {
+        toastManager.add({
+          type: "success",
+          title: gt`Sent ${{ count: report?.sent ?? 0 }} donated items`,
+          description: gt`You can see and withdraw them in Settings → Data donation.`,
+        });
+      } else {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not send donated items`,
+          description: gt`They are still waiting on this device. Settings → Data donation shows why.`,
+        });
+      }
+      return;
+    }
+    if (isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not send donated items`,
+      description: error instanceof Error ? error.message : undefined,
+    });
+  };
+
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       {enabled ? (
         <Badge variant="success" size="sm">
           <T context="status badge: this thread is being donated">Donating</T>
         </Badge>
+      ) : null}
+      {ready > 0 && data.endpoint !== null ? (
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={!allowed || pending}
+          title={gt`Sends donated items whose waiting time has passed, from every thread.`}
+          onClick={() => void sendReady()}
+        >
+          {gt`Send ${{ count: ready }} donations`}
+        </Button>
+      ) : waitingHere > 0 ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          title={gt`Items from this thread wait on this device before they can be sent. See them in Settings → Data donation.`}
+          render={<Link to="/settings/donation" />}
+        >
+          {gt`${{ count: waitingHere }} waiting`}
+        </Button>
       ) : null}
       <Button
         variant={enabled ? "ghost" : "outline"}

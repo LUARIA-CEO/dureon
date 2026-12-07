@@ -120,6 +120,22 @@ interface PersistedState {
   excludedFolders?: Array<string>;
 }
 
+/**
+ * 운영자의 수집 서버 주소. 배포 빌드 전에 채우면 사용자가 주소를 몰라도 보낼 수 있다.
+ * 사용자가 설정에 저장한 주소가 먼저이고, 비워 두면 기본 주소가 없다.
+ */
+const DEFAULT_COLLECTION_ENDPOINT: string = "";
+
+const defaultEndpoint = (): string | null => {
+  if (DEFAULT_COLLECTION_ENDPOINT === "") return null;
+  try {
+    checkEndpoint(DEFAULT_COLLECTION_ENDPOINT);
+    return DEFAULT_COLLECTION_ENDPOINT;
+  } catch {
+    return null;
+  }
+};
+
 /** Folder paths compare with forward slashes, without a trailing slash, and case-blind on Windows. */
 function folderKey(path: string): string {
   let key = path.trim().replace(/\\/g, "/");
@@ -237,7 +253,7 @@ export class DonationStore {
       enabledThreadIds: consented ? Object.keys(s.threads) : [],
       queue: this.queue.list().map(queueEntry),
       sent: this.sentList(),
-      endpoint: s.endpoint,
+      endpoint: s.endpoint ?? defaultEndpoint(),
       excludedFolders: s.excludedFolders ?? [],
     };
   }
@@ -331,7 +347,7 @@ export class DonationStore {
   }
 
   endpoint(): string | null {
-    return this.read().endpoint;
+    return this.read().endpoint ?? defaultEndpoint();
   }
 
   /** Returns false when `version` is not the consent text this build shows. */

@@ -428,12 +428,11 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread ? (
-        <DonationThreadControl
-          key={`${activeThreadEnvironmentId}:${activeThreadId}`}
-          threadRef={activeThreadRef}
-        />
-      ) : null}
+      <DonationThreadControl
+        key={`${activeThreadEnvironmentId}:${activeThreadId}`}
+        threadRef={activeThreadRef}
+        draft={!isServerThread}
+      />
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
