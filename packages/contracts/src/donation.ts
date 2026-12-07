@@ -166,6 +166,8 @@ export const DonationCommandResult = Schema.Struct({
       "folders-invalid",
     ]),
   ),
+  /** Present after `thread.set` turns a thread off: how many of its waiting items were removed. */
+  queueCleared: Schema.optionalKey(Schema.Number),
   /** Present after `queue.send`. */
   sendReport: Schema.optionalKey(DonationSendReport),
   /** Present after `sent.withdraw`. */

@@ -31,6 +31,7 @@ import {
   DONATION_RECORD_TYPE_LABELS,
   DONATION_SENSITIVE_LABELS,
   DONATION_USAGE_LABELS,
+  donationProviderName,
 } from "./donationLabels";
 
 function DonationEnvironmentSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
@@ -229,7 +230,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                       {entry.summary}
                     </span>
                   </TableCell>
-                  <TableCell>{entry.provider}</TableCell>
+                  <TableCell>{donationProviderName(entry.provider)}</TableCell>
                   <TableCell>{formatDateTimeTimestamp(entry.heldUntil, timestampFormat)}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
@@ -307,7 +308,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                       {entry.summary}
                     </span>
                   </TableCell>
-                  <TableCell>{entry.provider}</TableCell>
+                  <TableCell>{donationProviderName(entry.provider)}</TableCell>
                   <TableCell>{formatDateTimeTimestamp(entry.sentAt, timestampFormat)}</TableCell>
                   <TableCell>
                     <Button

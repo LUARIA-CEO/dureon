@@ -32,7 +32,6 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
   const enabled = data.enabledThreadIds.includes(threadId);
 
   const setEnabled = async (next: boolean) => {
-    const waiting = data.queue.filter((entry) => entry.threadId === threadId).length;
     setPending(true);
     const result = await runCommand({
       environmentId,
@@ -41,6 +40,7 @@ export function DonationThreadControl({ threadRef }: { readonly threadRef: Scope
     setPending(false);
     if (result._tag === "Success") {
       // The server refuses a thread whose provider rules collection out; the dialog says why.
+      const waiting = result.value.queueCleared ?? 0;
       if (result.value.refused !== undefined) setDialogOpen(true);
       else if (!next && waiting > 0) {
         toastManager.add({

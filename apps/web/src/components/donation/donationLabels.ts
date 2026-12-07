@@ -40,3 +40,14 @@ export const DONATION_SENSITIVE_LABELS: Readonly<
   biometric: msg({ context: "sensitive topic a donated item may touch" })`Genetics or biometrics`,
   ethnicity: msg({ context: "sensitive topic a donated item may touch" })`Ethnicity`,
 };
+
+/** 수집 정책의 사업자 키를 화면에 보일 이름으로 바꾼다. 모르는 키는 그대로 둔다. */
+const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  google: "Google",
+  xai: "xAI",
+  microsoft: "Microsoft",
+};
+
+export const donationProviderName = (provider: string) => PROVIDER_NAMES[provider] ?? provider;

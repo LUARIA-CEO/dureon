@@ -106,8 +106,12 @@ const setThreadEnabled = Effect.fn("Donation.setThreadEnabled")(function* (input
 }) {
   const donation = yield* store();
   if (!input.enabled) {
+    // 화면이 가진 대기 목록은 늦을 수 있으므로, 지운 개수는 서버가 센다.
+    const queueCleared = donation
+      .state()
+      .queue.filter((entry) => entry.threadId === input.threadId).length;
     donation.setThreadEnabled(input.threadId, false);
-    return donation.state();
+    return { ...donation.state(), queueCleared };
   }
   if (!donation.state().consented) {
     return { ...donation.state(), refused: "not-consented" as const };

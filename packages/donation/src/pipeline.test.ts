@@ -302,6 +302,7 @@ test("민감 주제: 건강·종교·정치·범죄 같은 내용은 표시하�
   assert.deepEqual(detectSensitive("어제 우울증 진단을 받았어"), ["health"]);
   assert.deepEqual(detectSensitive("민주당 당원이라서 교회도 다녀"), ["belief", "politics"]);
   assert.deepEqual(detectSensitive("구속영장이 나왔대"), ["crime"]);
+  assert.deepEqual(detectSensitive("병원 진료비랑 약값 정리에도 쓸 거야"), ["health"]);
   for (const src of [
     "게이트웨이 설정",
     "구속 조건을 추가해",
@@ -311,6 +312,7 @@ test("민감 주제: 건강·종교·정치·범죄 같은 내용은 표시하�
     "진단 로그를 봐줘",
     "서비스 장애가 났어",
     "health check 추가",
+    "진료 예약 화면을 만들어 줘",
   ]) {
     assert.deepEqual(detectSensitive(src), [], src);
   }
