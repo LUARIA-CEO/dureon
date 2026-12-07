@@ -99,6 +99,7 @@ const ALLOWED_KEYS = new Set([
   "piiRemoved",
   "createdAt",
 ]);
+const SIMILARITY_KEYS = new Set(["method", "thresholdId", "unitsChecked", "unitsDropped"]);
 const TYPES: DataType[] = ["instruction", "edit_op", "preference", "corrective_turn"];
 // 자리만 잡아 둔 값. 실제 가중치는 공개하지 않는다.
 const TYPE_WEIGHT: Record<DataType, number> = {
@@ -110,6 +111,19 @@ const TYPE_WEIGHT: Record<DataType, number> = {
 
 const sha = (s: string) => NodeCrypto.createHash("sha256").update(s).digest("hex");
 const normalizeText = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * 서버가 매기는 허용 용도. 정책 표에 없는 서비스는 내려받은 표의 기본 분류와 상관없이 가장
+ * 제한적인 수집 제외로 본다. 약관을 확인하지 않은 서비스다.
+ */
+const serverUsageTag = (policy: CollectionPolicy, provider: string, type: DataType): UsageTag =>
+  policy.providers[provider.toLowerCase()] === undefined
+    ? "excluded"
+    : usageTagFor(policy, provider, type);
+
+/** 이 용도로 만든 버전에 아직 실려도 되는 허용 용도인가. 학습 허용은 평가에도 쓸 수 있다. */
+const allowedIn = (purpose: VersionManifest["purpose"], tag: UsageTag) =>
+  tag === "train" || (purpose === "eval" && tag === "eval_only");
 
 /** 띄어쓰기·대소문자·전각 문자만 다른 글을 같은 글로 본다. */
 function contentKeyOf(recordType: DataType, body: NonNullable<StoredRecord["body"]>): string {
@@ -135,8 +149,19 @@ export function validateRecord(rec: unknown): string[] {
   if (typeof r.policyVersion !== "string") errors.push("policyVersion이 없다");
   if (typeof r.consentVersion !== "string" || !r.consentVersion) errors.push("동의 기록이 없다");
   const sim = r.similarityCheck as Record<string, unknown> | undefined;
-  if (!sim || typeof sim.unitsChecked !== "number" || typeof sim.threshold !== "number") {
+  if (
+    typeof sim !== "object" ||
+    sim === null ||
+    typeof sim.unitsChecked !== "number" ||
+    typeof sim.thresholdId !== "string" ||
+    !sim.thresholdId
+  ) {
     errors.push("유사도 검사 정보가 없다");
+  } else {
+    // 기준값은 식별자로만 받는다. 숫자가 실려 오면 형식에 맞지 않는 레코드다.
+    for (const k of Object.keys(sim)) {
+      if (!SIMILARITY_KEYS.has(k)) errors.push(`검사 정보에 형식에 없는 필드: ${k}`);
+    }
   }
   if (!r.piiRemoved) errors.push("개인정보 제거 기록이 없다");
   const t = r.recordType;
@@ -171,6 +196,12 @@ export class Store {
       ...this.load<Partial<State>>("state.json", {}),
     };
     this.identity = this.load<Record<string, string>>("identity.json", {});
+    // 승격이 생기기 전에 철회된 원본을 가리키는 레코드가 남아 있을 수 있다.
+    this.promoteDuplicatesOf(
+      Object.values(this.state.records)
+        .filter((r) => r.withdrawnAt)
+        .map((r) => r.recordId),
+    );
     for (const e of this.ledger()) {
       this.lastHash = e.hash;
       this.seq = e.seq;
@@ -245,7 +276,7 @@ export class Store {
       if (errors.length) return { accepted: false, reason: errors.join("; ") };
       const r = raw as OutboundRecord;
       // 서버의 정책 표로 다시 판정하고, 더 제한적인 쪽을 따른다.
-      const serverTag = usageTagFor(policy, r.provider, r.recordType);
+      const serverTag = serverUsageTag(policy, r.provider, r.recordType);
       if (serverTag === "excluded") return { accepted: false, reason: "수집 제외 사업자" };
       const usageTag: UsageTag =
         serverTag === "eval_only" || r.usageTag === "eval_only" ? "eval_only" : "train";
@@ -287,11 +318,7 @@ export class Store {
     const wanted: UsageTag = purpose === "train" ? "train" : "eval_only";
     const recordIds = Object.values(this.state.records)
       .filter(
-        (r) =>
-          r.usageTag === wanted &&
-          !r.withdrawnAt &&
-          r.body &&
-          (r.duplicateOf === undefined || this.state.records[r.duplicateOf]?.withdrawnAt),
+        (r) => r.usageTag === wanted && !r.withdrawnAt && r.body && r.duplicateOf === undefined,
       )
       .map((r) => r.recordId)
       .sort();
@@ -356,8 +383,35 @@ export class Store {
         this.log({ pseudonym, event: "score_adjusted", at: now_, recordId: r.recordId });
       }
     }
+    this.promoteDuplicatesOf(targets.map((r) => r.recordId));
     this.save();
     return targets.map((r) => r.recordId);
+  }
+
+  /**
+   * 철회된 원본을 가리키던 레코드 가운데 가장 먼저 받은 하나만 새 원본으로 올리고 점수를 다시
+   * 매긴다. 나머지는 새 원본을 가리키게 해서 같은 글이 한 버전에 두 번 실리지 않게 한다.
+   */
+  private promoteDuplicatesOf(withdrawnIds: string[]): void {
+    const withdrawn = new Set(withdrawnIds);
+    if (withdrawn.size === 0) return;
+    const byOriginal = new Map<string, StoredRecord[]>();
+    for (const r of Object.values(this.state.records)) {
+      if (r.withdrawnAt || r.duplicateOf === undefined || !withdrawn.has(r.duplicateOf)) continue;
+      byOriginal.set(r.duplicateOf, [...(byOriginal.get(r.duplicateOf) ?? []), r]);
+    }
+    for (const [originalId, copies] of byOriginal) {
+      copies.sort(
+        (a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.recordId.localeCompare(b.recordId),
+      );
+      const [next, ...rest] = copies;
+      delete next!.duplicateOf;
+      next!.score = TYPE_WEIGHT[next!.recordType];
+      for (const r of rest) r.duplicateOf = next!.recordId;
+      for (const [key, id] of Object.entries(this.state.contentIndex)) {
+        if (id === originalId) this.state.contentIndex[key] = next!.recordId;
+      }
+    }
   }
 
   /** 수집 정책이 바뀌면 저장된 레코드의 허용 용도를 다시 정한다. 바뀐 레코드의 식별자를 돌려준다. */
@@ -365,7 +419,7 @@ export class Store {
     const changed: string[] = [];
     for (const r of Object.values(this.state.records)) {
       if (r.withdrawnAt) continue;
-      const tag = usageTagFor(policy, r.provider, r.recordType);
+      const tag = serverUsageTag(policy, r.provider, r.recordType);
       if (tag !== r.usageTag) {
         r.usageTag = tag;
         r.policyVersion = policy.version;
@@ -415,7 +469,8 @@ export class Store {
 
   /**
    * 데이터셋 버전 하나를 받는 곳에 넘길 파일로 만든다. 가명 식별자, 레코드 식별자, 받은 날짜는
-   * 넣지 않고 받은 달만 넣는다. 이미 철회된 레코드는 뺀다.
+   * 넣지 않고 받은 달만 넣는다. 이미 철회된 레코드와 허용 용도가 바뀌어 이 버전에 맞지 않게 된
+   * 레코드는 뺀다.
    */
   createDelivery(
     versionId: string,
@@ -442,10 +497,15 @@ export class Store {
     const byConsent: Record<string, number> = {};
     const byPolicy: Record<string, number> = {};
     let withdrawn = 0;
+    let usageChanged = 0;
     for (const id of version.recordIds) {
       const r = this.state.records[id];
       if (!r || r.withdrawnAt || !r.body) {
         withdrawn++;
+        continue;
+      }
+      if (!allowedIn(version.purpose, r.usageTag)) {
+        usageChanged++;
         continue;
       }
       delivery.recordIds.push(id);
@@ -480,6 +540,7 @@ export class Store {
       createdAt: delivery.createdAt,
       records: lines.length,
       leftOutAsWithdrawn: withdrawn,
+      leftOutAsUsageChanged: usageChanged,
       byRecordType: byType,
       byProvider,
       byReceivedMonth: byMonth,
@@ -489,7 +550,8 @@ export class Store {
         "사람이 입력창에 직접 쓴 글과 수정만 담았다. AI 답변과 붙여넣은 글은 기부자 기기에서 뺐다.",
         "개인정보는 기부자 기기에서 형식으로 알아볼 수 있는 것을 가렸다. 라벨 없는 이름처럼 형식이 없는 것은 남을 수 있다.",
         "id는 이 납품에서만 쓰는 값이다. 기부자 식별자와 수집 서버의 레코드 식별자는 들어 있지 않다.",
-        "기부자가 철회하면 회수 목록에 id가 실린다. 받은 곳은 그 레코드를 지우고, 지운 뒤 만든 모델부터 쓰지 않는다.",
+        "기부자가 철회하거나 수집 정책이 바뀌어 더 쓸 수 없게 되면 회수 목록의 ids에 id가 실린다. 받은 곳은 그 레코드를 지우고, 지운 뒤 만든 모델부터 쓰지 않는다.",
+        "수집 정책이 바뀌어 평가에만 쓸 수 있게 된 레코드는 회수 목록의 trainingStopped에 실린다. 받은 곳은 그 레코드를 학습에 쓰지 않는다.",
         "usageTag가 eval_only인 레코드는 평가에만 쓴다.",
       ],
     };
@@ -516,17 +578,29 @@ export class Store {
     }));
   }
 
-  /** 납품한 뒤 철회된 레코드의 납품용 식별자. 받은 곳에 지우라고 알릴 목록이다. */
-  recall(deliveryId: string): { deliveryId: string; recipient: string; ids: string[] } {
+  /**
+   * 회수 목록. ids는 납품한 뒤 철회됐거나 허용 용도가 수집 제외로 바뀐 레코드로, 받은 곳이 지울
+   * 것이다. trainingStopped는 학습 허용에서 평가 한정으로 바뀌어 다음 학습용 버전에서 빠진
+   * 레코드로, 받은 곳이 학습에 더 쓰지 않을 것이다.
+   */
+  recall(deliveryId: string): {
+    deliveryId: string;
+    recipient: string;
+    ids: string[];
+    trainingStopped: string[];
+  } {
     const delivery = this.state.deliveries.find((d) => d.deliveryId === deliveryId);
     if (!delivery) throw new Error(`없는 납품: ${deliveryId}`);
-    return {
-      deliveryId,
-      recipient: delivery.recipient,
-      ids: delivery.recordIds
-        .filter((id) => this.state.records[id]?.withdrawnAt)
-        .map((id) => this.releaseId(delivery, id)),
-    };
+    const purpose =
+      this.state.versions.find((v) => v.versionId === delivery.versionId)?.purpose ?? "train";
+    const ids: string[] = [];
+    const trainingStopped: string[] = [];
+    for (const id of delivery.recordIds) {
+      const r = this.state.records[id];
+      if (!r || r.withdrawnAt || r.usageTag === "excluded") ids.push(this.releaseId(delivery, id));
+      else if (!allowedIn(purpose, r.usageTag)) trainingStopped.push(this.releaseId(delivery, id));
+    }
+    return { deliveryId, recipient: delivery.recipient, ids, trainingStopped };
   }
 
   /** 접근 기록을 둘 곳. */

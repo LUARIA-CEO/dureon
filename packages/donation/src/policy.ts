@@ -28,8 +28,8 @@ export const DEFAULT_POLICY: CollectionPolicy = {
     "local-open-model": "unrestricted",
     "partner-kr": "partner",
   },
-  // 표에 없는 서비스는 제한 사업자와 같게 다룬다
-  defaultClass: "restricted",
+  // 약관을 확인하지 않은 서비스는 가장 제한적인 분류로 다룬다
+  defaultClass: "excluded",
   classes: {
     restricted: {
       instruction: "train",

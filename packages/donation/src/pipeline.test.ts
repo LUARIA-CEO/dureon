@@ -285,9 +285,9 @@ test("정책 표: 사업자와 유형에 따라 허용 용도가 정해진다", 
   assert.equal(usageTagFor(p, "xai", "instruction"), "excluded");
   assert.equal(usageTagFor(p, "microsoft", "instruction"), "excluded");
   assert.equal(usageTagFor(p, "local-open-model", "edit_op"), "train");
-  // 표에 없는 서비스는 제한 사업자와 같게 다룬다.
-  assert.equal(usageTagFor(p, "some-new-service", "instruction"), "train");
-  assert.equal(usageTagFor(p, "some-new-service", "preference"), "eval_only");
+  // 표에 없는 서비스는 가장 제한적인 분류(수집 제외)로 다룬다.
+  assert.equal(usageTagFor(p, "some-new-service", "instruction"), "excluded");
+  assert.equal(usageTagFor(p, "some-new-service", "preference"), "excluded");
 });
 
 test("교정성 턴 판별", () => {

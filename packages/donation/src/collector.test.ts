@@ -8,7 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTest from "node:test";
 import { createGateway } from "./collector/gateway.ts";
-import { Store } from "./collector/store.ts";
+import { Store, validateRecord } from "./collector/store.ts";
 import { DEFAULT_THRESHOLDS, processUserInput } from "./pipeline/index.ts";
 import { DEFAULT_POLICY } from "./policy.ts";
 import { OutboundQueue } from "./queue.ts";
@@ -142,6 +142,129 @@ NodeTest.test(
     );
   },
 );
+
+NodeTest.test(
+  "중복 원본이 철회되면 가장 먼저 받은 하나만 새 원본이 되고, 같은 글은 한 번만 실린다",
+  () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-dedup-"));
+    const store = new Store(dir);
+    const context = {
+      provider: "openai",
+      policy: DEFAULT_POLICY,
+      consentVersion: "consent-test",
+      sessionId: "s",
+      thresholds: DEFAULT_THRESHOLDS,
+      now: new Date(0),
+    };
+    const [text] = processUserInput({ text: "로그인 화면을 고쳐줘" }, [], context);
+    const send = (donor: string, at: number) =>
+      store.receive(donor, [text], DEFAULT_POLICY, new Date(at))[0]!.recordId!;
+    const original = send(DONOR, 0);
+    const second = send("donor-b-0123456789abcdef", 1);
+    const third = send("donor-c-0123456789abcdef", 2);
+    store.withdraw(DONOR, [original], new Date(3));
+    assert.equal(store.record(second)!.duplicateOf, undefined);
+    assert.equal(store.record(second)!.score > 0, true);
+    assert.equal(store.record(third)!.duplicateOf, second);
+    assert.equal(store.record(third)!.score, 0);
+    // 원본 철회 뒤에 들어온 같은 글도 새 원본을 가리킨다.
+    const later = send("donor-d-0123456789abcdef", 4);
+    assert.equal(store.record(later)!.duplicateOf, second);
+    assert.deepEqual(store.buildVersion("train", new Date(5)).recordIds, [second]);
+    // 저장소를 다시 열어도 그대로다.
+    assert.deepEqual(new Store(dir).buildVersion("train", new Date(6)).recordIds, [second]);
+  },
+);
+
+NodeTest.test("수집 정책이 바뀌어 학습용에서 빠진 레코드도 회수 목록에 실린다", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-recall-"));
+  const store = new Store(dir);
+  const context = {
+    provider: "openai",
+    policy: DEFAULT_POLICY,
+    consentVersion: "consent-test",
+    sessionId: "s",
+    thresholds: DEFAULT_THRESHOLDS,
+    now: new Date(0),
+  };
+  const [a] = processUserInput({ text: "로그인 화면을 고쳐줘" }, [], context);
+  const [b] = processUserInput({ text: "회원가입 폼 검증을 추가해줘" }, [], {
+    ...context,
+    provider: "anthropic",
+  });
+  store.receive(DONOR, [a, b], DEFAULT_POLICY, new Date(0));
+  const version = store.buildVersion("train", new Date(1));
+  assert.equal(version.recordIds.length, 2);
+  const delivery = store.createDelivery(version.versionId, "연구기관 A", new Date(2));
+  const lines = NodeFS.readFileSync(delivery.dataPath, "utf8").trim().split("\n");
+  const idOf = (provider: string) =>
+    lines
+      .map((line) => JSON.parse(line) as { id: string; provider: string })
+      .find((row) => row.provider === provider)!.id;
+
+  const policy = structuredClone(DEFAULT_POLICY);
+  policy.version = "2027-01-01";
+  policy.classes.restricted.instruction = "eval_only";
+  policy.providers.anthropic = "excluded";
+  assert.equal(store.applyPolicy(policy, new Date(3)).length, 2);
+  assert.deepEqual(store.buildVersion("train", new Date(4)).excluded, [...version.recordIds]);
+  const recall = store.recall(delivery.deliveryId);
+  assert.deepEqual(recall.ids, [idOf("anthropic")]);
+  assert.deepEqual(recall.trainingStopped, [idOf("openai")]);
+  // 정책이 바뀐 뒤 같은 버전을 다시 넘기면 맞지 않게 된 레코드는 빠진다.
+  assert.equal(store.createDelivery(version.versionId, "연구기관 B", new Date(5)).records, 0);
+});
+
+NodeTest.test("정책 표에 없는 서비스는 기기와 수집 서버 모두 수집하지 않는다", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-unknown-"));
+  const store = new Store(dir);
+  const context = {
+    provider: "openai",
+    policy: DEFAULT_POLICY,
+    consentVersion: "consent-test",
+    sessionId: "s",
+    thresholds: DEFAULT_THRESHOLDS,
+    now: new Date(0),
+  };
+  assert.deepEqual(
+    processUserInput({ text: "로그인 화면을 고쳐줘" }, [], { ...context, provider: "new-ai" }),
+    [],
+  );
+  const [known] = processUserInput({ text: "로그인 화면을 고쳐줘" }, [], context);
+  const unknown = { ...known!, provider: "new-ai", providerClass: "restricted" };
+  // 서버에 내려받은 표의 기본 분류가 느슨해도 표에 없는 서비스는 받지 않는다.
+  const lenient = { ...DEFAULT_POLICY, defaultClass: "unrestricted" as const };
+  assert.deepEqual(store.receive(DONOR, [unknown], lenient, new Date(0)), [
+    { accepted: false, reason: "수집 제외 사업자" },
+  ]);
+});
+
+NodeTest.test("검사 정보에는 기준값 숫자 대신 기준값 식별자만 담는다", () => {
+  const [record] = processUserInput({ text: "로그인 화면을 고쳐줘" }, [], {
+    provider: "openai",
+    policy: DEFAULT_POLICY,
+    consentVersion: "consent-test",
+    sessionId: "s",
+    thresholds: DEFAULT_THRESHOLDS,
+    now: new Date(0),
+  });
+  assert.deepEqual(Object.keys(record!.similarityCheck).sort(), [
+    "method",
+    "thresholdId",
+    "unitsChecked",
+    "unitsDropped",
+  ]);
+  assert.equal(record!.similarityCheck.thresholdId, DEFAULT_THRESHOLDS.id);
+  assert.deepEqual(validateRecord(record), []);
+  const { thresholdId: _id, ...rest } = record!.similarityCheck;
+  assert.deepEqual(validateRecord({ ...record, similarityCheck: { ...rest, threshold: 0.6 } }), [
+    "유사도 검사 정보가 없다",
+  ]);
+  assert.deepEqual(
+    validateRecord({ ...record, similarityCheck: { ...record!.similarityCheck, threshold: 0.6 } }),
+    ["검사 정보에 형식에 없는 필드: threshold"],
+  );
+});
 
 NodeTest.test("수집 서버는 요청 수를 제한하고, 접근 기록에 기부자 IP를 남기지 않는다", async () => {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-gateway-"));

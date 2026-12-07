@@ -59,7 +59,8 @@ export interface PreferenceContent {
 /** 유사도 검사 수행 결과 요약 (검사 정보). */
 export interface SimilarityCheckInfo {
   method: "char-3gram-containment";
-  threshold: number;
+  /** 검사에 쓴 기준값 묶음의 식별자. 기준값 숫자는 기기 밖으로 보내지 않는다 */
+  thresholdId: string;
   unitsChecked: number;
   unitsDropped: number;
 }

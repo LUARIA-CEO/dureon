@@ -23,6 +23,15 @@ import {
 
 /** Bump when the consent text changes what a person agrees to; everyone is then asked again. */
 export const DONATION_CONSENT_VERSION = "consent-v3";
+/**
+ * The kinds of record this consent text asks to give, kept with the consent. Nothing of another
+ * kind leaves the device, even if the engine starts producing it.
+ */
+export const DONATION_CONSENT_DATA_TYPES: ReadonlyArray<OutboundRecord["recordType"]> = [
+  "instruction",
+  "corrective_turn",
+  "edit_op",
+];
 /** Prior agent replies a message is compared against. Older ones are rarely quoted back. */
 const MAX_PRIOR_ASSISTANT_TEXTS = 30;
 /** Sent records kept for withdrawing one by one. Older ones go with "withdraw everything". */
@@ -98,6 +107,8 @@ export interface DonationMessage {
 interface PersistedState {
   consentVersion: string | null;
   consentedAt: string | null;
+  /** Record kinds agreed to. Missing in consents from older builds, which agreed to the same text. */
+  consentDataTypes?: Array<OutboundRecord["recordType"]>;
   endpoint: string | null;
   /** Thread id to the random session id sent in its place. `true` comes from an older build. */
   threads: Record<string, string | true>;
@@ -333,6 +344,7 @@ export class DonationStore {
       ...s,
       consentVersion: DONATION_CONSENT_VERSION,
       consentedAt: new Date(nowMs).toISOString(),
+      consentDataTypes: [...DONATION_CONSENT_DATA_TYPES],
       threads,
     });
     this.dropStale();
@@ -341,7 +353,8 @@ export class DonationStore {
 
   /** Takes consent back: every thread goes off and everything still waiting is removed. */
   revokeConsent(): void {
-    this.write({ ...this.read(), consentVersion: null, consentedAt: null, threads: {} });
+    const { consentDataTypes: _scope, ...rest } = this.read();
+    this.write({ ...rest, consentVersion: null, consentedAt: null, threads: {} });
     this.clearQueue();
   }
 
@@ -404,10 +417,25 @@ export class DonationStore {
     );
   }
 
-  /** Removes items collected under a consent text the person has not agreed to in this build. */
+  /** The record kinds the person's consent covers; none without consent. */
+  consentedDataTypes(): ReadonlyArray<OutboundRecord["recordType"]> {
+    const s = this.read();
+    if (s.consentVersion !== DONATION_CONSENT_VERSION) return [];
+    return s.consentDataTypes ?? DONATION_CONSENT_DATA_TYPES;
+  }
+
+  /**
+   * Removes items that must not leave under this build's consent: another consent text, a kind
+   * the consent does not cover, or a check record from an older build that carried the threshold
+   * values themselves instead of their id.
+   */
   dropStale(): number {
+    const types = this.consentedDataTypes();
     return this.queue.removeWhere(
-      (item) => item.record.consentVersion !== DONATION_CONSENT_VERSION,
+      (item) =>
+        item.record.consentVersion !== DONATION_CONSENT_VERSION ||
+        !types.includes(item.record.recordType) ||
+        typeof item.record.similarityCheck?.thresholdId !== "string",
     );
   }
 
@@ -453,9 +481,12 @@ export class DonationStore {
         now,
       },
     );
-    return records.map((record) =>
-      queueEntry(this.queue.enqueue(record, now, input.threadId, input.messageId)),
-    );
+    const types = this.consentedDataTypes();
+    return records
+      .filter((record) => types.includes(record.recordType))
+      .map((record) =>
+        queueEntry(this.queue.enqueue(record, now, input.threadId, input.messageId)),
+      );
   }
 }
 

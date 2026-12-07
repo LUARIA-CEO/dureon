@@ -25,6 +25,8 @@ import {
 } from "./similarity.ts";
 
 export interface Thresholds {
+  /** 이 기준값 묶음의 식별자. 검사 정보에는 숫자 대신 이 값만 담아 보낸다 */
+  id: string;
   /** 중복 비율이 이 값 이상이면 수정본으로 본다 */
   revisionLow: number;
   /**
@@ -42,7 +44,9 @@ export const MAX_INPUT_CHARS = 50_000;
 const MIN_REVISION_WORDS = 3;
 
 // 임시 값이다. 엔진 프로토타입의 측정 결과가 나오면 고친다.
+// 값을 바꾸면 id도 바꾼다. 서버는 id로 어느 기준값으로 검사했는지 안다.
 export const DEFAULT_THRESHOLDS: Thresholds = {
+  id: "thresholds-v1",
   revisionLow: 0.4,
   revisionHigh: 1.0,
   similarity: 0.6,
@@ -98,10 +102,10 @@ function baseRecord(
   };
 }
 
-function simInfo(threshold: number, checked: number, dropped: number): SimilarityCheckInfo {
+function simInfo(thresholdId: string, checked: number, dropped: number): SimilarityCheckInfo {
   return {
     method: "char-3gram-containment",
-    threshold,
+    thresholdId,
     unitsChecked: checked,
     unitsDropped: dropped,
   };
@@ -181,7 +185,7 @@ export function processUserInput(
           "edit_op",
           tag,
           inputSource,
-          simInfo(th.similarity, checked, dropped),
+          simInfo(th.id, checked, dropped),
           p.pii,
         );
         rec.editOp = p.op;
@@ -215,7 +219,7 @@ export function processUserInput(
     recordType,
     tag,
     inputSource,
-    simInfo(th.similarity, sim.unitsChecked, sim.unitsDropped),
+    simInfo(th.id, sim.unitsChecked, sim.unitsDropped),
     cleaned.info,
   );
   rec.content = content;
@@ -248,7 +252,7 @@ export function processPreference(
     "preference",
     tag,
     { typedChars: pref.reason?.length ?? 0, pastedChars: 0 },
-    simInfo(ctx.thresholds.similarity, checked, dropped),
+    simInfo(ctx.thresholds.id, checked, dropped),
     pii,
   );
   rec.preference = {

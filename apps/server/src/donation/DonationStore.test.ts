@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
 import {
+  DONATION_CONSENT_DATA_TYPES,
   DONATION_CONSENT_VERSION,
   DonationStore,
   isInExcludedFolder,
@@ -20,7 +21,8 @@ const newStore = () => new DonationStore(newDir());
 const consent = (store: DonationStore) => store.acceptConsent(DONATION_CONSENT_VERSION, 0);
 
 it("queues nothing until the person consents and turns the thread on", () => {
-  const store = newStore();
+  const dir = newDir();
+  const store = new DonationStore(dir);
   const capture = (threadId: string) =>
     store.capture({
       threadId,
@@ -32,8 +34,15 @@ it("queues nothing until the person consents and turns the thread on", () => {
 
   expect(capture("thread-1")).toEqual([]);
   expect(store.setThreadEnabled("thread-1", true)).toBe(false);
+  expect(store.consentedDataTypes()).toEqual([]);
   consent(store);
   expect(store.setThreadEnabled("thread-1", true)).toBe(true);
+  // The consent record names the kinds of record agreed to, next to the text version and time.
+  expect(store.consentedDataTypes()).toEqual(DONATION_CONSENT_DATA_TYPES);
+  const saved = JSON.parse(
+    NodeFS.readFileSync(NodePath.join(dir, "donation", "state.json"), "utf8"),
+  ) as Record<string, unknown>;
+  expect(saved.consentDataTypes).toEqual(DONATION_CONSENT_DATA_TYPES);
 
   expect(capture("thread-2")).toEqual([]);
   const queued = capture("thread-1");
@@ -89,6 +98,16 @@ it("drops waiting items when consent is outdated, revoked, or their message chan
   const stale = store.queue.list()[0]!;
   store.queue.enqueue({ ...stale.record, consentVersion: "consent-v0" }, new Date(0), "a");
   expect(store.dropStale()).toBe(1);
+  // Nor does a kind the consent does not cover, or a check record carrying the threshold itself.
+  store.queue.enqueue({ ...stale.record, recordType: "preference" }, new Date(0), "a");
+  const { thresholdId: _id, ...withoutId } = stale.record.similarityCheck;
+  store.queue.enqueue(
+    { ...stale.record, similarityCheck: { ...withoutId, threshold: 0.6 } as never },
+    new Date(0),
+    "a",
+  );
+  expect(store.dropStale()).toBe(2);
+  expect(store.queue.list()).toHaveLength(1);
 
   store.revokeConsent();
   expect(store.state()).toMatchObject({ consented: false, enabledThreadIds: [], queue: [] });
