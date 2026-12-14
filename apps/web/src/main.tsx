@@ -5,6 +5,8 @@ import "@fontsource-variable/inter";
 // Hangul falls back to Malgun Gothic on Windows, which reads larger and heavier than Inter
 // at the same size. Pretendard is drawn to sit next to Inter; the subsets load on demand.
 import "@fontsource-variable/pretendard/dynamic-subset.css";
+// The same subsets again, cut down to Hangul, for the code font stack.
+import "./pretendardHangul.css";
 import "./index.css";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
