@@ -161,7 +161,7 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
 
 - 아이콘은 모두 하트 표식으로 바꿨다. macOS용 `.icns`는 저장소에 없고 macOS 빌드가 `*-macos-1024.png`에서 만든다. 다만 PNG는 Icon Composer 프로젝트에서 내보낸 것이 아니라 직접 그린 것이라, macOS에서 `vp run icons:check`는 맞지 않는다고 나올 수 있다.
 - 모바일 앱(`apps/mobile`, `apps/mobile-nitro`), 마케팅 사이트(`apps/marketing`), `docs/`의 원본 브랜드. 이 포크는 이 부분을 배포하지 않는다.
-- 개인정보 처리방침: 초안이 [PRIVACY.md](./PRIVACY.md)에 있다. 운영자 정보, 보유 기간, 제공받는 자 같은 빈칸을 채우고 변호사 검토를 거쳐 게시한 뒤 주소를 `apps/web/src/legalLinks.ts`에 넣는다. 그 전까지 화면에는 링크 없이 안내 문구만 나온다.
+- 개인정보 처리방침: 게시용은 홈페이지의 `privacy.html`이고 앱의 시작 화면과 설정이 `https://dureon.kr/privacy.html`로 연결한다(`apps/web/src/legalLinks.ts`). 홈페이지를 올리기 전에는 이 링크가 열리지 않는다. [PRIVACY.md](./PRIVACY.md)는 그 문서의 초안이다. 운영자 정보, 보유 기간, 제공받는 자 같은 빈칸은 수집을 시작하기 전에 채우고 변호사 검토를 거친다.
 - 배포 전에 채워야 하는 그 밖의 주소: 릴리스 페이지, 사용 설명서.
 - macOS·Linux 빌드는 이 저장소에서 만들어 보지 못했다(Windows PC에서 작업했다). macOS는 위 "macOS 설치 파일 만들기"대로 만든다. 식별자는 테스트가 덮는 범위까지 바꿨다. Linux 화면 캡처 도우미 가운데 Rust로 된 두 개(`native/kde-snap-shot`, `native/hyprland-snap-shot`)는 Windows에서 `cargo check --locked --tests --target x86_64-unknown-linux-gnu`로 컴파일 검사만 통과시켰고, GNOME 확장(`apps/desktop/gnome-extension`)은 자체 단위 테스트만 돌렸다. 어느 것도 실제 Linux 데스크톱에서 실행해 보지는 못했다. macOS나 Linux 빌드를 내기 전에 해당 운영체제에서 빌드와 테스트를 돌려야 한다. `packaging/aur`의 Arch 패키지 정의는 원본 것 그대로이고 쓰지 않는다.
 - 명령줄 이름은 원본과 같은 `t3`이다. 그래서 자동으로 PATH에 넣지 않는다. 환경 변수 이름(`T3CODE_*`), 앱 제어용 파이프 이름, 사용자 에이전트 문자열 같은 내부 이름도 원본 것 그대로다. 이 이름들은 운영체제에 등록되지 않거나 데이터 폴더별로 따로 만들어진다.

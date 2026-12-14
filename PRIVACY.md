@@ -152,4 +152,4 @@
 6. 서버 쪽 안전 조치 (10절). 지금 있는 수집 서버는 개발용 참조 구현이라 인증과 저장소를 운영용으로 바꿔야 한다
 7. 동의 화면의 문구와 이 문서의 항목이 같은지 대조. 동의 화면의 내용을 바꾸면 `apps/server/src/donation/DonationStore.ts`의 `DONATION_CONSENT_VERSION`을 올린다. 올리면 모든 이용자에게 다시 동의를 받는다
 8. 사람이 일부 기록을 읽고, 기업·연구기관에 유상으로 제공할 수 있다고 동의 화면과 4절·6절에 적었다(`consent-v3`). 실제 운영이 이와 다르면 문구를 고치고 동의 버전을 올린다
-9. 게시한 뒤 주소를 `apps/web/src/legalLinks.ts`의 `PRIVACY_POLICY_URL`에 넣는다. 넣으면 시작 화면과 설정에 링크가 나타난다
+9. 게시 주소는 `https://dureon.kr/privacy.html`로 정했고 `apps/web/src/legalLinks.ts`의 `PRIVACY_POLICY_URL`에 넣었다. 시작 화면과 설정에 링크가 나타난다. 주소를 바꾸면 그 값을 고치고 다시 빌드한다
