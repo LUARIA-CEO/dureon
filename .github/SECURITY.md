@@ -1,8 +1,10 @@
 # Security policy
 
-Report security vulnerabilities affecting T3 Code or T3 Tools-operated infrastructure to
-[security@t3.codes](mailto:security@t3.codes). Please do not disclose them publicly until we have had
-a reasonable opportunity to investigate and remediate them.
+This repository is an unofficial fork of T3 Code. It is not run by the upstream maintainers.
 
-See the [full security policy](https://t3.codes/security-policy) for reporting details, scope,
-and safe harbor terms for good-faith research.
+Report security vulnerabilities in this fork through this repository's private vulnerability
+reporting (Security → Report a vulnerability) or the contact on the project homepage. Please do not
+disclose them publicly until the operator has had a reasonable opportunity to investigate and
+remediate them.
+
+If the same issue exists in upstream T3 Code, report it to upstream separately under their policy.

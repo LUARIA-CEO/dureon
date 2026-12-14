@@ -1,7 +1,8 @@
 # Security
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+This is an unofficial fork. Report vulnerabilities in this fork to its operator,
+as the [security policy](.github/SECURITY.md) describes. Do not send them to the
+upstream project: its maintainers do not run this fork.
 
 The rest of this file is for agents and maintainers auditing T3 Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding
