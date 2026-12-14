@@ -21,7 +21,10 @@ export const DonationSensitiveTopic = Schema.Literals([
 ]);
 export type DonationSensitiveTopic = typeof DonationSensitiveTopic.Type;
 
-/** A record waiting on this device; it can be removed until `heldUntil` has passed and it is sent. */
+/**
+ * A record waiting on this device. It is sent without being asked once `heldUntil` has passed, and
+ * can be removed until then.
+ */
 export const DonationQueueEntry = Schema.Struct({
   ...DonationRecordSummary.fields,
   id: Schema.String,
@@ -41,6 +44,13 @@ export const DonationSentEntry = Schema.Struct({
   recordId: Schema.String,
   provider: Schema.String,
   sentAt: Schema.String,
+  /**
+   * What the collection server last said about the record: kept after its own check, part of a
+   * dataset version, or held back by the check made before a version. Absent in older entries.
+   */
+  status: Schema.optionalKey(Schema.Literals(["stored", "included", "held"])),
+  /** The dataset version the record first became part of. */
+  versionId: Schema.optionalKey(Schema.String),
 });
 export type DonationSentEntry = typeof DonationSentEntry.Type;
 
@@ -103,7 +113,10 @@ export const DonationCommand = Schema.Union([
   /** Replaces the excluded folders; threads in them are turned off and their items removed. */
   Schema.Struct({ type: Schema.Literal("folders.set"), folders: Schema.Array(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("endpoint.set"), endpoint: Schema.NullOr(Schema.String) }),
+  /** Sends what is due now instead of waiting for the next automatic sending. */
   Schema.Struct({ type: Schema.Literal("queue.send") }),
+  /** Asks the collection server what became of the records sent from this device. */
+  Schema.Struct({ type: Schema.Literal("sent.refresh") }),
   /**
    * Asks the collection server to delete what this device sent. Without `recordIds` that is
    * everything, and the queue is emptied too.

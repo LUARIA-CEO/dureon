@@ -18,11 +18,12 @@ import {
   type InputSpan,
   type OutboundRecord,
   type QueueItem,
+  type RecordStatus,
   type SensitiveTopic,
 } from "@t3tools/donation";
 
 /** Bump when the consent text changes what a person agrees to; everyone is then asked again. */
-export const DONATION_CONSENT_VERSION = "consent-v3";
+export const DONATION_CONSENT_VERSION = "consent-v4";
 /**
  * The kinds of record this consent text asks to give, kept with the consent. Nothing of another
  * kind leaves the device, even if the engine starts producing it.
@@ -58,6 +59,8 @@ export interface DonationSentEntry extends DonationRecordSummary {
   readonly recordId: string;
   readonly provider: string;
   readonly sentAt: string;
+  readonly status?: RecordStatus["status"];
+  readonly versionId?: string;
 }
 
 export interface DonationState {
@@ -112,7 +115,7 @@ interface PersistedState {
   endpoint: string | null;
   /** Thread id to the random session id sent in its place. `true` comes from an older build. */
   threads: Record<string, string | true>;
-  /** How long an item waits before it can be sent. Only set by hand, for tests and trials. */
+  /** How long an item waits before it is sent. Only set by hand, for tests and trials. */
   holdMs?: number;
   /** Written by older builds; moved into the key file on first use. */
   donorKey?: string;
@@ -283,6 +286,8 @@ export class DonationStore {
         recordId,
         provider: item.record.provider,
         sentAt,
+        // The server answers only after its own check, so a delivered record is one it kept.
+        status: "stored",
       });
     }
     writeJsonFile(
@@ -297,6 +302,25 @@ export class DonationStore {
     writeJsonFile(
       this.sentPath,
       ids === null ? [] : this.sentList().filter((entry) => !ids.has(entry.recordId)),
+    );
+  }
+
+  /** Records what the collection server said about sent records. Others keep what they had. */
+  applySentStatus(statuses: ReadonlyArray<RecordStatus>): void {
+    if (statuses.length === 0) return;
+    const byId = new Map(statuses.map((status) => [status.recordId, status]));
+    writeJsonFile(
+      this.sentPath,
+      this.sentList().map((entry): DonationSentEntry => {
+        const status = byId.get(entry.recordId);
+        if (status === undefined) return entry;
+        const { versionId: _previous, ...rest } = entry;
+        return {
+          ...rest,
+          status: status.status,
+          ...(status.versionId === undefined ? {} : { versionId: status.versionId }),
+        };
+      }),
     );
   }
 

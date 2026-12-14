@@ -16,15 +16,14 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { DonationConsentDialog } from "./DonationConsentDialog";
-import { isDonationItemDue } from "./donationLabels";
 
 /** How often the header rereads the queue: the server adds items as messages are sent. */
 const QUEUE_REFRESH_MS = 60_000;
 
 /**
- * Header control that turns donation on or off for the open thread, shows what it has waiting,
- * and sends what can be sent. A draft has no thread on the server yet, so it only explains when
- * donation can be turned on.
+ * Header control that turns donation on or off for the open thread and points at items that wait
+ * for the person: sending itself needs no click. A draft has no thread on the server yet, so it
+ * only explains when donation can be turned on.
  */
 export function DonationThreadControl({
   threadRef,
@@ -46,15 +45,11 @@ export function DonationThreadControl({
   const runCommand = useAtomCommand(serverEnvironment.donationCommand);
   const [pending, setPending] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues items as messages are sent and makes them sendable as time passes; no command of this client reports either
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues items as messages are sent and sends them on its own; no command of this client reports either
   useEffect(() => {
     if (draft) return;
     refresh();
-    const timer = setInterval(() => {
-      setNowMs(Date.now());
-      refresh();
-    }, QUEUE_REFRESH_MS);
+    const timer = setInterval(refresh, QUEUE_REFRESH_MS);
     return () => clearInterval(timer);
   }, [draft, refresh]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues a message while handling it, after the send call returns; the thread changing is the first sign of that
@@ -86,10 +81,9 @@ export function DonationThreadControl({
   }
 
   const enabled = data.enabledThreadIds.includes(threadId);
-  const waitingHere = data.queue.filter((entry) => entry.threadId === threadId).length;
-  // The thread changes after an item is queued, so its time is never earlier than "now" was then.
-  const dueAt = Math.max(nowMs, threadUpdatedAt === null ? 0 : Date.parse(threadUpdatedAt));
-  const ready = data.queue.filter((entry) => isDonationItemDue(entry, dueAt)).length;
+  const needsAllowing = data.queue.filter(
+    (entry) => entry.threadId === threadId && entry.sensitive.length > 0 && !entry.approved,
+  ).length;
 
   const setEnabled = async (next: boolean) => {
     setPending(true);
@@ -128,36 +122,6 @@ export function DonationThreadControl({
     await setEnabled(true);
   };
 
-  const sendReady = async () => {
-    setPending(true);
-    const result = await runCommand({ environmentId, input: { type: "queue.send" } });
-    setPending(false);
-    if (result._tag === "Success") {
-      const report = result.value.sendReport;
-      if (report?.failure === undefined) {
-        toastManager.add({
-          type: "success",
-          title: gt`Sent ${{ count: report?.sent ?? 0 }} donated items`,
-          description: gt`You can see and withdraw them in Settings → Data donation.`,
-        });
-      } else {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not send donated items`,
-          description: gt`They are still waiting on this device. Settings → Data donation shows why.`,
-        });
-      }
-      return;
-    }
-    if (isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    toastManager.add({
-      type: "error",
-      title: gt`Could not send donated items`,
-      description: error instanceof Error ? error.message : undefined,
-    });
-  };
-
   return (
     <div className="flex shrink-0 items-center gap-1.5">
       {enabled ? (
@@ -165,24 +129,14 @@ export function DonationThreadControl({
           <T context="status badge: this thread is being donated">Donating</T>
         </Badge>
       ) : null}
-      {ready > 0 && data.endpoint !== null ? (
+      {needsAllowing > 0 ? (
         <Button
           variant="outline"
           size="xs"
-          disabled={!allowed || pending}
-          title={gt`Sends donated items whose waiting time has passed, from every thread.`}
-          onClick={() => void sendReady()}
-        >
-          {gt`Send ${{ count: ready }} donations`}
-        </Button>
-      ) : waitingHere > 0 ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          title={gt`Items from this thread wait on this device before they can be sent. See them in Settings → Data donation.`}
+          title={gt`Items from this thread that may be sensitive are not sent until you allow them. See them in Settings → Data donation.`}
           render={<Link to="/settings/donation" />}
         >
-          {gt`${{ count: waitingHere }} waiting`}
+          {gt`${{ count: needsAllowing }} to allow`}
         </Button>
       ) : null}
       <Button

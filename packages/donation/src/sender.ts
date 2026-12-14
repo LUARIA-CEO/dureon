@@ -1,7 +1,7 @@
 // @effect-diagnostics globalDate:off -- this engine is plain TypeScript with no Effect dependency.
 // @effect-diagnostics globalFetch:off -- this engine is plain TypeScript with no Effect dependency.
 // @effect-diagnostics extendsNativeError:off -- this engine is plain TypeScript with no Effect dependency.
-// 전송기. 대기 시간이 지난 레코드를 수집 서버로 보낸다.
+// 전송기. 대기 시간이 지난 레코드를 수집 서버로 보낸다. 서버는 받은 것을 한 번 더 검수한다.
 // 보내는 것은 전송 형식(OutboundRecord)뿐이다. 로그인 정보나 모델 출력은 여기를 지나지 않는다.
 
 import type { OutboundQueue } from "./queue.ts";
@@ -164,6 +164,47 @@ export async function withdraw(
   const withdrawn = (body as { withdrawn?: unknown } | null)?.withdrawn;
   if (!Array.isArray(withdrawn)) throw new SendError({ code: "response-invalid" });
   return withdrawn.filter((id): id is string => typeof id === "string");
+}
+
+/** 수집 서버가 답하는 레코드 상태. 서버가 더는 갖고 있지 않은 레코드는 답에 없다. */
+export interface RecordStatus {
+  recordId: string;
+  /** stored: 보관 중, included: 데이터셋 버전에 실림, held: 검증에서 걸려 실리지 않음 */
+  status: "stored" | "included" | "held";
+  /** 처음 실린 데이터셋 버전 */
+  versionId?: string;
+}
+
+const STATUS_OF: Record<string, RecordStatus["status"]> = {
+  provisional: "stored",
+  confirmed: "included",
+  held: "held",
+};
+
+/** 보낸 레코드가 서버에서 어떤 상태인지 묻는다. 실패하면 SendError. */
+export async function recordStatus(
+  endpoint: string,
+  donorKey: string,
+  recordIds: string[],
+): Promise<RecordStatus[]> {
+  const body = await request(
+    routeUrl(checkEndpoint(endpoint), "v1/status"),
+    jsonPost(donorKey, { recordIds }),
+  );
+  const records = (body as { records?: unknown } | null)?.records;
+  if (!Array.isArray(records)) throw new SendError({ code: "response-invalid" });
+  return records.flatMap((row: unknown) => {
+    const r = row as { recordId?: unknown; state?: unknown; versionId?: unknown } | null;
+    const status = typeof r?.state === "string" ? STATUS_OF[r.state] : undefined;
+    if (typeof r?.recordId !== "string" || status === undefined) return [];
+    return [
+      {
+        recordId: r.recordId,
+        status,
+        ...(typeof r.versionId === "string" ? { versionId: r.versionId } : {}),
+      },
+    ];
+  });
 }
 
 /** 서버가 집계한 내 기여 현황. */

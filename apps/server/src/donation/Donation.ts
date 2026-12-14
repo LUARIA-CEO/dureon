@@ -1,7 +1,14 @@
 // Effect entry points for donation: called by the message intake and by the RPC handlers.
 // Donation is opt-in per thread and never blocks or fails a message dispatch.
 
-import { SendError, sendDue, withdraw, type SendFailure, type SendReport } from "@t3tools/donation";
+import {
+  recordStatus,
+  SendError,
+  sendDue,
+  withdraw,
+  type SendFailure,
+  type SendReport,
+} from "@t3tools/donation";
 import type {
   DonationCommand,
   DonationCommandResult,
@@ -10,9 +17,11 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schedule from "effect/Schedule";
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -150,9 +159,13 @@ const preview = Effect.fn("Donation.preview")(function* (threadId: ThreadId) {
   };
 });
 
-/** Removes waiting items that must not leave: outdated consent, or a thread that no longer exists. */
+/**
+ * Removes waiting items that must not leave: outdated consent, a thread that no longer exists, or
+ * a possibly sensitive item nobody allowed in time.
+ */
 const dropUnsendable = Effect.fn("Donation.dropUnsendable")(function* (donation: DonationStore) {
-  let dropped = donation.dropStale();
+  let dropped =
+    donation.dropStale() + donation.queue.expireUnapproved(DateTime.toDateUtc(yield* DateTime.now));
   const threads = yield* ThreadManagement.ThreadManagementService;
   for (const threadId of donation.queuedThreadIds()) {
     const gone = yield* threads.getThreadRecords(threadId as ThreadId, []).pipe(
@@ -171,7 +184,10 @@ const dropUnsendable = Effect.fn("Donation.dropUnsendable")(function* (donation:
   return dropped;
 });
 
-/** Sends queue items whose hold time has passed. Requires a configured collection endpoint. */
+/**
+ * Sends queue items whose hold time has passed. The collection server checks each one again and
+ * answers what it kept. Requires a configured collection endpoint.
+ */
 const sendQueued = Effect.fn("Donation.sendQueued")(function* () {
   const donation = yield* store();
   const droppedCount = yield* dropUnsendable(donation);
@@ -258,6 +274,52 @@ const withdrawSent = Effect.fn("Donation.withdrawSent")(function* (
   return { ...donation.state(), withdrawReport: report };
 });
 
+/** How often waiting items are looked at. An item leaves within this long after its hold time. */
+const AUTO_SEND_INTERVAL = Duration.minutes(1);
+
+/**
+ * Sends what is due without being asked: consent covers sending what passed the on-device check
+ * without a confirmation per item. Reads no thread while nothing is due.
+ */
+const sendAutomatically = Effect.fn("Donation.sendAutomatically")(function* () {
+  const donation = yield* store();
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+  donation.queue.expireUnapproved(now);
+  if (donation.endpoint() === null || donation.queue.due(now).length === 0) return;
+  if (!donation.state().consented) return;
+  yield* sendQueued();
+});
+
+/** Runs for as long as the server does. A failed round is logged and tried again next time. */
+export const autoSendLoop = sendAutomatically().pipe(
+  Effect.catchCause((cause) => Effect.logWarning("Donation auto-send failed", { cause })),
+  Effect.repeat(Schedule.spaced(AUTO_SEND_INTERVAL)),
+);
+
+/** Sent records the collection server is asked about at once; it answers at most this many. */
+const SENT_STATUS_LIMIT = 500;
+
+/**
+ * Asks the collection server what became of the records this device sent. An unreachable server
+ * leaves what was last known.
+ */
+const refreshSent = Effect.fn("Donation.refreshSent")(function* () {
+  const donation = yield* store();
+  const endpoint = donation.endpoint();
+  const recordIds = donation
+    .state()
+    .sent.slice(0, SENT_STATUS_LIMIT)
+    .map((entry) => entry.recordId);
+  if (endpoint === null || recordIds.length === 0) return donation.state();
+  const statuses = yield* Effect.promise(() =>
+    Promise.resolve()
+      .then(() => recordStatus(endpoint, donation.donorKey(endpoint), recordIds))
+      .catch(() => []),
+  );
+  donation.applySentStatus(statuses);
+  return donation.state();
+});
+
 /** Turns donation off for threads that work in an excluded folder, removing what they had waiting. */
 const turnOffExcludedThreads = Effect.fn("Donation.turnOffExcludedThreads")(function* (
   donation: DonationStore,
@@ -315,6 +377,8 @@ export const runCommand = Effect.fn("Donation.runCommand")(function* (
         : { ...donation.state(), refused: "endpoint-invalid" as const };
     case "queue.send":
       return yield* sendQueued();
+    case "sent.refresh":
+      return yield* refreshSent();
     case "sent.withdraw":
       return yield* withdrawSent(command.recordIds);
   }

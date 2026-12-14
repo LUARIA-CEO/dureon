@@ -15,6 +15,7 @@ import type { Store } from "./store.ts";
 
 const MAX_BODY = 1024 * 1024;
 const MAX_RECORDS_PER_REQUEST = 200;
+const MAX_STATUS_IDS = 500;
 
 class HttpError extends Error {
   readonly status: number;
@@ -103,7 +104,12 @@ export interface GatewayOptions {
   trustProxy?: boolean;
 }
 
-const DONOR_ROUTES = new Set(["POST /v1/contributions", "POST /v1/withdraw", "GET /v1/me"]);
+const DONOR_ROUTES = new Set([
+  "POST /v1/contributions",
+  "POST /v1/withdraw",
+  "POST /v1/status",
+  "GET /v1/me",
+]);
 
 export function createGateway(store: Store, opts: GatewayOptions = {}): NodeHttp.Server {
   let policy = opts.policy ?? DEFAULT_POLICY;
@@ -186,6 +192,16 @@ export function createGateway(store: Store, opts: GatewayOptions = {}): NodeHttp
           ? body.recordIds.filter((id): id is string => typeof id === "string")
           : "all";
         return reply(res, 200, { withdrawn: store.withdraw(donorKey, ids, now()) });
+      }
+      if (route === "POST /v1/status") {
+        const body = await readJson(req);
+        const ids = Array.isArray(body.recordIds)
+          ? body.recordIds.filter((id): id is string => typeof id === "string")
+          : [];
+        if (ids.length > MAX_STATUS_IDS) {
+          return reply(res, 413, { error: `한 번에 ${MAX_STATUS_IDS}개까지 묻는다` });
+        }
+        return reply(res, 200, { records: store.status(donorKey, ids) });
       }
       if (route === "GET /v1/me") return reply(res, 200, store.summary(donorKey));
 

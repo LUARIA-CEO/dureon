@@ -203,6 +203,9 @@ const notCodeValue = (m: string) =>
   !/^[A-Za-z_$][\w$.]*\(/.test(m) &&
   !/^(?:process\.env|import\.meta|os\.environ|env\.|\$\{)/.test(m);
 
+// 수집 서버가 같은 규칙을 한 번 더 돌린다. 이미 가린 표시를 다시 가리면 "더 가렸다"로 잘못 남는다.
+const notMaskToken = (m: string) => !/^["']?\[[^\]\s[]{1,12}\]["']?$/.test(m);
+
 // 앞에 있는 규칙이 이긴다. 더 구체적인 형식을 먼저 둔다.
 const RULES: Rule[] = [
   // 개인 키 블록
@@ -235,7 +238,7 @@ const RULES: Rule[] = [
       `(?<=${SECRET_WORD}\\s{0,3}[:=]\\s{0,3})(?:"[^"\\n]{1,200}"|'[^'\\n]{1,200}'|[^\\s,;'"]{4,200})`,
       "gi",
     ),
-    accept: notCodeValue,
+    accept: (m) => notCodeValue(m) && notMaskToken(m),
   },
   // "비밀번호는 qwer1234!", "비번 sunflower0412"처럼 조사나 띄어쓰기로 이어 적은 값.
   // 낱말과 섞이지 않게 숫자나 기호가 든 값만 본다.

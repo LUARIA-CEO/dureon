@@ -7,6 +7,7 @@ import type {
   DonationCommand,
   DonationFailure,
   DonationSendReport,
+  DonationSentEntry,
   DonationWithdrawReport,
   EnvironmentId,
 } from "@t3tools/contracts";
@@ -55,7 +56,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
   const state = query.data;
   const refreshState = query.refresh;
   const [nowMs, setNowMs] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues records as turns are sent and items become sendable as time passes; no command of this client reports either
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server queues records as turns are sent and sends them on its own as time passes; no command of this client reports either
   useEffect(() => {
     refreshState();
     const timer = setInterval(() => {
@@ -64,6 +65,10 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     }, 60_000);
     return () => clearInterval(timer);
   }, [refreshState]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what became of sent items is known only to the collection server, which is asked once when the page opens
+  useEffect(() => {
+    if (allowed) void runCommand({ environmentId, input: { type: "sent.refresh" } });
+  }, [allowed, environmentId, runCommand]);
 
   const run = async (input: DonationCommand) => {
     setPending(true);
@@ -137,6 +142,22 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     );
     if (confirmed) await run({ type: "consent.revoke" });
   };
+  const sentStatusText = (entry: DonationSentEntry) => {
+    switch (entry.status) {
+      case "stored":
+        return gt({ context: "status of a sent item: the server checked and keeps it" })`Kept`;
+      case "included":
+        return gt({
+          context: "status of a sent item: it is part of a dataset version",
+        })`In dataset ${{ version: entry.versionId ?? "" }}`;
+      case "held":
+        return gt({
+          context: "status of a sent item: a later check held it back from datasets",
+        })`Held back`;
+      case undefined:
+        return "";
+    }
+  };
   const send = async () => {
     const sent = await run({ type: "queue.send" });
     if (sent !== null) setReport(sent.sendReport ?? null);
@@ -179,9 +200,9 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     state.endpoint === null
       ? gt`Set the collection server address first.`
       : readyCount > 0
-        ? gt`${{ count: readyCount }} items can be sent now.`
+        ? gt`${{ count: readyCount }} items are due and go out with the next sending.`
         : nextHeldUntil !== undefined
-          ? gt`Nothing can be sent yet. The next item can be sent from ${{ time: formatDateTimeTimestamp(nextHeldUntil, timestampFormat) }}.`
+          ? gt`The next item goes out at ${{ time: formatDateTimeTimestamp(nextHeldUntil, timestampFormat) }}.`
           : state.queue.length > 0
             ? gt`What is waiting may be sensitive. Allow an item above to send it.`
             : null;
@@ -192,8 +213,9 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
         title={gt`Waiting to be sent`}
         description={
           <T>
-            Nothing here has left this device. Each item can be sent only after the time shown, and
-            you can delete it any time before it is sent.
+            Nothing here has left this device. Each item passed the automatic check and is sent on
+            its own at the time shown; you can delete it before then. An item that may be sensitive
+            waits until you allow it, and is deleted after 7 days if you do not.
           </T>
         }
       >
@@ -213,7 +235,9 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                 <T context="table column: the AI provider the conversation was with">AI</T>
               </TableHead>
               <TableHead>
-                <T context="table column: the time from which an item can be sent">Can be sent</T>
+                <T context="table column: the time at which an item is sent automatically">
+                  Goes out
+                </T>
               </TableHead>
               <TableHead />
             </TableRow>
@@ -254,7 +278,13 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                     </span>
                   </TableCell>
                   <TableCell>{donationProviderName(entry.provider)}</TableCell>
-                  <TableCell>{formatDateTimeTimestamp(entry.heldUntil, timestampFormat)}</TableCell>
+                  <TableCell>
+                    {entry.sensitive.length > 0 && !entry.approved
+                      ? gt({
+                          context: "when a possibly sensitive item is sent: only once allowed",
+                        })`When allowed`
+                      : formatDateTimeTimestamp(entry.heldUntil, timestampFormat)}
+                  </TableCell>
                   <TableCell>
                     <div className="flex gap-1">
                       {entry.sensitive.length > 0 && !entry.approved ? (
@@ -290,8 +320,8 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
         title={gt`Items sent`}
         description={
           <T>
-            What the collection server has received from this device. You can ask it to delete any
-            item.
+            What the collection server checked once more and keeps from this device. You can ask it
+            to delete any item.
           </T>
         }
       >
@@ -310,13 +340,16 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
               <TableHead>
                 <T context="table column: when an item was sent">Sent at</T>
               </TableHead>
+              <TableHead>
+                <T context="table column: what became of a sent item on the server">Status</T>
+              </TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {state.sent.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center whitespace-normal">
+                <TableCell colSpan={6} className="text-center whitespace-normal">
                   <span className="text-muted-foreground">
                     <T>Nothing has been sent from this device.</T>
                   </span>
@@ -333,6 +366,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                   </TableCell>
                   <TableCell>{donationProviderName(entry.provider)}</TableCell>
                   <TableCell>{formatDateTimeTimestamp(entry.sentAt, timestampFormat)}</TableCell>
+                  <TableCell>{sentStatusText(entry)}</TableCell>
                   <TableCell>
                     <Button
                       variant="destructive-outline"
@@ -383,11 +417,11 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
           }
         />
         <SettingsRow
-          title={gt`Send what can be sent`}
+          title={gt`Automatic sending`}
           description={
             report === null
               ? [
-                  gt`Sends the items whose waiting time has passed. Nothing is sent until you press this.`,
+                  gt`Items are sent on their own when their time comes. The collection server checks each one again and keeps only what passes.`,
                   sendStatus,
                 ]
                   .filter((part) => part !== null)
@@ -401,7 +435,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
               disabled={!allowed || pending || state.endpoint === null || readyCount === 0}
               onClick={() => void send()}
             >
-              <T>Send what can be sent</T>
+              <T>Send now</T>
             </Button>
           }
         />
@@ -490,9 +524,9 @@ export function DonationSettingsPanel() {
       <p className="px-3 text-muted-foreground text-sm sm:px-4">
         <T>
           Donation is off until you turn it on for a thread, from that thread&apos;s header. A
-          thread with donation on queues only text you typed yourself; AI answers and pasted text
-          are never sent. Queued items stay on this device until you send them, from this page or
-          from the thread&apos;s header.
+          thread with donation on collects only text you typed yourself; AI answers and pasted text
+          are never sent. Each item is checked on this device and sent on its own about 10 minutes
+          after you write it, and the collection server checks it once more before keeping it.
         </T>
       </p>
       {environment ? (

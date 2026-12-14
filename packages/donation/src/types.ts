@@ -127,7 +127,7 @@ export type SensitiveTopic =
 /** 전송 대기 큐의 항목. */
 export interface QueueItem {
   id: string;
-  /** 이 시각 전에는 전송 대상이 아니다. 그사이 사용자가 확인하고 지울 수 있다 */
+  /** 이 시각 전에는 전송 대상이 아니다. 그사이 사용자가 지울 수 있다 */
   heldUntil: string;
   /** 이 항목이 나온 대화. 끈 대화의 대기분을 거두는 데만 쓰고 서버로 보내지 않는다 */
   threadId?: string;

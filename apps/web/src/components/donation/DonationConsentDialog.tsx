@@ -219,16 +219,17 @@ export function DonationConsentDialog({
                 <li>
                   <T>
                     Phone numbers, e-mail and street addresses, ID, card, account and car plate
-                    numbers, links, passwords and keys are masked on this device. Names are masked
-                    when a title or label comes with them, and companies when a legal form does.
-                    Other names stay, so check the queue and delete those items before they are
-                    sent.
+                    numbers, links, passwords and keys are masked on this device, and the collection
+                    server masks them once more when an item arrives. Names are masked when a title
+                    or label comes with them, and companies when a legal form does. Other names can
+                    stay, so do not donate conversations about other people.
                   </T>
                 </li>
                 <li>
                   <T>
                     Items that may be about health, sex life, beliefs, politics, crime, genetics or
-                    ethnicity are marked and are not sent until you allow each one.
+                    ethnicity are marked and are not sent until you allow each one. One you do not
+                    allow within 7 days is deleted.
                   </T>
                 </li>
                 <li>
@@ -256,9 +257,11 @@ export function DonationConsentDialog({
                 </li>
                 <li>
                   <T>
-                    After you agree, threads with donation on add items to the queue without asking
-                    for each one. You can delete them before they are sent, and turning donation off
-                    for a thread removes its waiting items.
+                    After you agree, what passes the automatic check on this device is sent on its
+                    own about 10 minutes after you write it, without asking for each item. Until
+                    then you can delete it, and turning donation off for a thread removes what it
+                    has waiting. After that you can ask to have it deleted in Settings → Data
+                    donation.
                   </T>
                 </li>
               </ul>

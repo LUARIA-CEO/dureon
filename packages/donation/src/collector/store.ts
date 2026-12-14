@@ -10,8 +10,10 @@ import * as NodePath from "node:path";
 import type { CollectionPolicy } from "../policy.ts";
 import { usageTagFor } from "../policy.ts";
 import type { DataType, OutboundRecord, UsageTag } from "../types.ts";
+import { reviewBody } from "./review.ts";
 
-export type ScoreState = "provisional" | "confirmed" | "cancelled" | "adjusted";
+/** held는 검증을 통과하지 못해 데이터셋 버전에 넣지 않고 둔 상태다. */
+export type ScoreState = "provisional" | "confirmed" | "held" | "cancelled" | "adjusted";
 
 export interface StoredRecord {
   recordId: string;
@@ -31,6 +33,9 @@ export interface StoredRecord {
   withdrawnAt?: string;
   /** 다른 기부자가 먼저 보낸 같은 글. 점수가 없고 데이터셋 버전에 넣지 않는다 */
   duplicateOf?: string;
+  /** 서버가 마지막으로 검수한 때. 그때 더 가린 것이 있으면 refinedAt에도 적는다 */
+  reviewedAt?: string;
+  refinedAt?: string;
 }
 
 /** 데이터셋 버전을 한 곳에 넘긴 기록. salt는 납품용 식별자를 다시 만들어 회수 목록을 낼 때 쓴다 */
@@ -48,6 +53,8 @@ export interface LedgerEntry {
   pseudonym: string;
   event:
     | "received"
+    | "refined"
+    | "held"
     | "included_confirmed"
     | "included"
     | "withdraw_requested"
@@ -269,7 +276,12 @@ export class Store {
     records: unknown[],
     policy: CollectionPolicy,
     now: Date,
-  ): Array<{ accepted: boolean; recordId?: string; reason?: string }> {
+  ): Array<{
+    accepted: boolean;
+    recordId?: string;
+    reason?: string;
+    review?: "passed" | "refined";
+  }> {
     const pseudonym = this.pseudonymFor(donorKey);
     const results = records.map((raw) => {
       const errors = validateRecord(raw);
@@ -280,7 +292,10 @@ export class Store {
       if (serverTag === "excluded") return { accepted: false, reason: "수집 제외 사업자" };
       const usageTag: UsageTag =
         serverTag === "eval_only" || r.usageTag === "eval_only" ? "eval_only" : "train";
-      const body = { content: r.content, editOp: r.editOp, preference: r.preference };
+      // 기기에서 거른 글을 서버가 한 번 더 검수한다. 저장되는 것은 검수를 지난 내용뿐이다.
+      const review = reviewBody({ content: r.content, editOp: r.editOp, preference: r.preference });
+      if (!review.ok) return { accepted: false, reason: review.reason };
+      const body = review.body;
       // 같은 글을 두 사람이 보내도 각자의 레코드가 되게 가명 식별자를 함께 넣는다.
       const recordId = sha(JSON.stringify([pseudonym, r.recordType, r.provider, body]));
       if (this.state.records[recordId]) return { accepted: false, recordId, reason: "duplicate" };
@@ -302,9 +317,18 @@ export class Store {
         score: duplicateOf === undefined ? TYPE_WEIGHT[r.recordType] : 0,
         receivedAt: now.toISOString(),
         ...(duplicateOf === undefined ? {} : { duplicateOf }),
+        reviewedAt: now.toISOString(),
+        ...(review.refined ? { refinedAt: now.toISOString() } : {}),
       };
       this.log({ pseudonym, event: "received", at: now.toISOString(), recordId });
-      return { accepted: true, recordId };
+      if (review.refined) {
+        this.log({ pseudonym, event: "refined", at: now.toISOString(), recordId });
+      }
+      return {
+        accepted: true,
+        recordId,
+        review: review.refined ? ("refined" as const) : ("passed" as const),
+      };
     });
     this.save();
     return results;
@@ -316,14 +340,15 @@ export class Store {
    */
   buildVersion(purpose: "train" | "eval", now: Date): VersionManifest {
     const wanted: UsageTag = purpose === "train" ? "train" : "eval_only";
+    const now_ = now.toISOString();
     const recordIds = Object.values(this.state.records)
       .filter(
         (r) => r.usageTag === wanted && !r.withdrawnAt && r.body && r.duplicateOf === undefined,
       )
+      .filter((r) => this.verify(r, now_))
       .map((r) => r.recordId)
       .sort();
     const previous = [...this.state.versions].reverse().find((v) => v.purpose === purpose) ?? null;
-    const now_ = now.toISOString();
     const versionId = `${purpose}-${this.state.versions.filter((v) => v.purpose === purpose).length + 1}`;
     const included = new Set(recordIds);
     const manifest: VersionManifest = {
@@ -360,6 +385,29 @@ export class Store {
     return manifest;
   }
 
+  /**
+   * 데이터셋 버전에 넣기 전의 검증. 받은 뒤에 규칙이 나아졌을 수 있으므로 지금의 규칙으로 다시
+   * 검수한다. 더 가릴 것이 있으면 가린 내용으로 바꾸고, 남는 글이 없으면 이번 버전에서 뺀다.
+   */
+  private verify(r: StoredRecord, at: string): boolean {
+    const review = reviewBody(r.body!);
+    r.reviewedAt = at;
+    if (!review.ok) {
+      if (r.scoreState === "provisional") {
+        r.scoreState = "held";
+        this.log({ pseudonym: r.pseudonym, event: "held", at, recordId: r.recordId });
+      }
+      return false;
+    }
+    if (review.refined) {
+      r.body = review.body;
+      r.refinedAt = at;
+      this.log({ pseudonym: r.pseudonym, event: "refined", at, recordId: r.recordId });
+    }
+    if (r.scoreState === "held") r.scoreState = "provisional";
+    return true;
+  }
+
   /** 철회. 내용을 지우고 점수 상태를 갱신한다. 다음 버전부터 빠지고 제외 목록에 실린다. */
   withdraw(donorKey: string, recordIds: string[] | "all", now: Date): string[] {
     const pseudonym = this.pseudonymFor(donorKey);
@@ -375,7 +423,7 @@ export class Store {
       r.withdrawnAt = now_;
       r.body = null;
       this.log({ pseudonym, event: "content_deleted", at: now_, recordId: r.recordId });
-      if (r.scoreState === "provisional") {
+      if (r.scoreState === "provisional" || r.scoreState === "held") {
         r.scoreState = "cancelled";
         this.log({ pseudonym, event: "score_cancelled", at: now_, recordId: r.recordId });
       } else if (r.scoreState === "confirmed") {
@@ -453,6 +501,25 @@ export class Store {
       confirmed: mine.filter((r) => r.scoreState === "confirmed").reduce((s, r) => s + r.score, 0),
       versions: [...new Set(mine.map((r) => r.confirmedIn).filter((v): v is string => !!v))],
     };
+  }
+
+  /** 기부자 본인이 보낸 레코드의 상태. 남의 레코드와 없는 레코드는 답에서 빠진다. */
+  status(
+    donorKey: string,
+    recordIds: string[],
+  ): Array<{ recordId: string; state: ScoreState; versionId?: string }> {
+    const pseudonym = this.pseudonymFor(donorKey);
+    return recordIds.flatMap((id) => {
+      const r = this.state.records[id];
+      if (!r || r.pseudonym !== pseudonym) return [];
+      return [
+        {
+          recordId: id,
+          state: r.scoreState,
+          ...(r.confirmedIn === undefined ? {} : { versionId: r.confirmedIn }),
+        },
+      ];
+    });
   }
 
   versions(): VersionManifest[] {
@@ -548,9 +615,9 @@ export class Store {
       byPolicyVersion: byPolicy,
       notes: [
         "사람이 입력창에 직접 쓴 글과 수정만 담았다. AI 답변과 붙여넣은 글은 기부자 기기에서 뺐다.",
-        "개인정보는 기부자 기기에서 형식으로 알아볼 수 있는 것을 가렸다. 라벨 없는 이름처럼 형식이 없는 것은 남을 수 있다.",
+        "개인정보는 기부자 기기에서 형식으로 알아볼 수 있는 것을 가렸고, 수집 서버가 받을 때와 이 버전을 만들 때 같은 방식으로 다시 가렸다. 라벨 없는 이름처럼 형식이 없는 것은 남을 수 있다.",
         "id는 이 납품에서만 쓰는 값이다. 기부자 식별자와 수집 서버의 레코드 식별자는 들어 있지 않다.",
-        "기부자가 철회하거나 수집 정책이 바뀌어 더 쓸 수 없게 되면 회수 목록의 ids에 id가 실린다. 받은 곳은 그 레코드를 지우고, 지운 뒤 만든 모델부터 쓰지 않는다.",
+        "기부자가 철회하거나 수집 정책이 바뀌어 더 쓸 수 없게 되거나, 넘긴 뒤에 수집 서버가 더 가린 것이 생기면 회수 목록의 ids에 id가 실린다. 받은 곳은 그 레코드를 지우고, 지운 뒤 만든 모델부터 쓰지 않는다.",
         "수집 정책이 바뀌어 평가에만 쓸 수 있게 된 레코드는 회수 목록의 trainingStopped에 실린다. 받은 곳은 그 레코드를 학습에 쓰지 않는다.",
         "usageTag가 eval_only인 레코드는 평가에만 쓴다.",
       ],
@@ -579,8 +646,8 @@ export class Store {
   }
 
   /**
-   * 회수 목록. ids는 납품한 뒤 철회됐거나 허용 용도가 수집 제외로 바뀐 레코드로, 받은 곳이 지울
-   * 것이다. trainingStopped는 학습 허용에서 평가 한정으로 바뀌어 다음 학습용 버전에서 빠진
+   * 회수 목록. ids는 납품한 뒤 철회됐거나 허용 용도가 수집 제외로 바뀌었거나 서버가 더 가린
+   * 레코드로, 받은 곳이 지울 것이다. trainingStopped는 학습 허용에서 평가 한정으로 바뀌어 다음 학습용 버전에서 빠진
    * 레코드로, 받은 곳이 학습에 더 쓰지 않을 것이다.
    */
   recall(deliveryId: string): {
@@ -597,8 +664,11 @@ export class Store {
     const trainingStopped: string[] = [];
     for (const id of delivery.recordIds) {
       const r = this.state.records[id];
-      if (!r || r.withdrawnAt || r.usageTag === "excluded") ids.push(this.releaseId(delivery, id));
-      else if (!allowedIn(purpose, r.usageTag)) trainingStopped.push(this.releaseId(delivery, id));
+      const staleCopy = r?.refinedAt !== undefined && r.refinedAt > delivery.createdAt;
+      if (!r || r.withdrawnAt || r.usageTag === "excluded" || staleCopy) {
+        ids.push(this.releaseId(delivery, id));
+      } else if (!allowedIn(purpose, r.usageTag))
+        trainingStopped.push(this.releaseId(delivery, id));
     }
     return { deliveryId, recipient: delivery.recipient, ids, trainingStopped };
   }

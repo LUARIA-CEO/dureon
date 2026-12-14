@@ -273,7 +273,15 @@ it("holds sensitive items until approved, and remembers what was sent until it i
       recordId: "r1",
       provider: "openai",
       sentAt: "1970-01-01T00:00:01.000Z",
+      status: "stored",
     }),
+  ]);
+  store.applySentStatus([
+    { recordId: "r1", status: "included", versionId: "train-1" },
+    { recordId: "unknown", status: "held" },
+  ]);
+  expect(store.state().sent).toEqual([
+    expect.objectContaining({ recordId: "r1", status: "included", versionId: "train-1" }),
   ]);
   store.forgetSent(["r1"]);
   expect(store.state().sent).toEqual([]);

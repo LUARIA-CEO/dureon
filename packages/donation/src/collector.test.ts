@@ -11,8 +11,8 @@ import { createGateway } from "./collector/gateway.ts";
 import { Store, validateRecord } from "./collector/store.ts";
 import { DEFAULT_THRESHOLDS, processUserInput } from "./pipeline/index.ts";
 import { DEFAULT_POLICY } from "./policy.ts";
-import { OutboundQueue } from "./queue.ts";
-import { sendDue, withdraw } from "./sender.ts";
+import { OutboundQueue, SENSITIVE_KEEP_MS } from "./queue.ts";
+import { recordStatus, sendDue, withdraw } from "./sender.ts";
 
 const assert: typeof NodeAssert = NodeAssert;
 const DONOR = "donor-key-0123456789abcdef";
@@ -311,4 +311,100 @@ NodeTest.test("수집 서버는 요청 수를 제한하고, 접근 기록에 기
   );
   assert.equal(entries.find((e) => e.route === "GET /v1/admin/deliveries")?.ip, "127.0.0.1");
   assert.equal(JSON.stringify(entries).includes(DONOR), false);
+});
+
+NodeTest.test(
+  "수집 서버는 받은 글을 한 번 더 검수하고, 보낸 사람은 그 글이 어디까지 갔는지 볼 수 있다",
+  async () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-review-"));
+    const store = new Store(dir);
+    const server = createGateway(store);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const endpoint = `http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`;
+    try {
+      const [clean] = processUserInput({ text: "로그인 화면을 고쳐줘" }, [], {
+        provider: "openai",
+        policy: DEFAULT_POLICY,
+        consentVersion: "consent-test",
+        sessionId: "s",
+        thresholds: DEFAULT_THRESHOLDS,
+        now: new Date(0),
+      });
+      // 기기 쪽 가리기를 거치지 않은 것처럼 보낸 글.
+      const unmasked = {
+        ...clean!,
+        content: "담당자 번호는 010-1234-5678 이니까 문자 문구를 써줘",
+      };
+      const onlyNumber = { ...clean!, content: "010-1234-5678" };
+      const [passed, refined, emptied] = store.receive(
+        DONOR,
+        [clean, unmasked, onlyNumber],
+        DEFAULT_POLICY,
+        new Date("2026-12-01T00:00:00Z"),
+      );
+      assert.equal(passed!.review, "passed");
+      assert.equal(refined!.review, "refined");
+      assert.deepEqual(emptied, { accepted: false, reason: "가린 뒤 남은 글이 없다" });
+      const kept = store.record(refined!.recordId!)!;
+      assert.equal(kept.body!.content, "담당자 번호는 [전화번호] 이니까 문자 문구를 써줘");
+      assert.equal(JSON.stringify(store.ledger()).includes("010-1234-5678"), false);
+      assert.equal(store.ledger().filter((e) => e.event === "refined").length, 1);
+
+      const ids = [passed!.recordId!, refined!.recordId!];
+      assert.deepEqual(
+        (await recordStatus(endpoint, DONOR, ids)).map((r) => r.status),
+        ["stored", "stored"],
+      );
+      assert.deepEqual(await recordStatus(endpoint, "other-donor-0123456789", ids), []);
+
+      // 넘긴 뒤에 규칙이 나아져 더 가릴 것이 생기면, 다음 버전을 만들 때 가리고 회수 목록에 싣는다.
+      const first = store.buildVersion("train", new Date("2026-12-02T00:00:00Z"));
+      const delivery = store.createDelivery(
+        first.versionId,
+        "연구소",
+        new Date("2026-12-03T00:00:00Z"),
+      );
+      store.record(passed!.recordId!)!.body = {
+        content: "kim@example.com 으로 보낼 안내문을 써줘",
+      };
+      const second = store.buildVersion("train", new Date("2026-12-04T00:00:00Z"));
+      assert.deepEqual(second.recordIds, first.recordIds);
+      assert.equal(
+        store.record(passed!.recordId!)!.body!.content,
+        "[이메일] 으로 보낼 안내문을 써줘",
+      );
+      assert.equal(store.recall(delivery.deliveryId).ids.length, 1);
+      assert.deepEqual(await recordStatus(endpoint, DONOR, [passed!.recordId!]), [
+        { recordId: passed!.recordId!, status: "included", versionId: first.versionId },
+      ]);
+      assert.equal(store.verifyLedger(), true);
+    } finally {
+      server.close();
+    }
+  },
+);
+
+NodeTest.test("허락받지 못한 민감 항목은 보류 기간이 지나면 보내지 않고 지운다", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-expire-"));
+  const queue = new OutboundQueue(NodePath.join(dir, "queue.json"));
+  const context = {
+    provider: "openai",
+    policy: DEFAULT_POLICY,
+    consentVersion: "consent-test",
+    sessionId: "s",
+    thresholds: DEFAULT_THRESHOLDS,
+    now: new Date(0),
+  };
+  const [plain] = processUserInput({ text: "로그인 화면을 고쳐줘" }, [], context);
+  const [health] = processUserInput({ text: "우울증 진단을 받았는데 일정표를 짜줘" }, [], context);
+  const [belief] = processUserInput({ text: "교회 주보에 실을 글을 다듬어줘" }, [], context);
+  queue.enqueue(plain!, new Date(0));
+  queue.enqueue(health!, new Date(0));
+  queue.approve(queue.enqueue(belief!, new Date(0)).id);
+  assert.equal(queue.expireUnapproved(new Date(SENSITIVE_KEEP_MS - 1)), 0);
+  assert.equal(queue.expireUnapproved(new Date(SENSITIVE_KEEP_MS)), 1);
+  assert.deepEqual(
+    queue.list().map((item) => item.record.content),
+    [plain!.content, belief!.content],
+  );
 });
