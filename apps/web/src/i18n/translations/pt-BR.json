@@ -12290,6 +12290,7 @@
   ],
   "d86a21ed5f756072": "Pedir ao servidor de coleta que exclua tudo o que foi enviado deste dispositivo e remover tudo o que está esperando aqui? Isso não pode ser desfeito.",
   "465600105fc596c4": "Carregando a doação de dados…",
+  "5aff01346544c283": "Nenhum servidor de coleta está definido, então nada é enviado. O que aguarda aqui é excluído após 7 dias.",
   "d83017fe2118e945": [["count"], " itens já estão na hora e saem no próximo envio."],
   "4b0e1811361225ae": ["O próximo item será enviado em ", ["time"], "."],
   "3d2d13f5185b89c9": "O que está aguardando pode ser sensível. Permita um item acima para enviá-lo.",

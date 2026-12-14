@@ -12313,6 +12313,7 @@
   ],
   "d86a21ed5f756072": "Chiedere al server di raccolta di eliminare tutto ciò che è stato inviato da questo dispositivo e rimuovere tutto ciò che è in attesa qui? Non può essere annullato.",
   "465600105fc596c4": "Caricamento della donazione dei dati…",
+  "5aff01346544c283": "Non è impostato alcun server di raccolta, quindi non viene inviato nulla. Ciò che è in attesa qui viene eliminato dopo 7 giorni.",
   "d83017fe2118e945": [
     "Per ",
     ["count"],

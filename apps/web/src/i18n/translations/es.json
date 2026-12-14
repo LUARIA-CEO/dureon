@@ -12261,6 +12261,7 @@
   ],
   "d86a21ed5f756072": "¿Pedir al servidor de recogida que elimine todo lo enviado desde este dispositivo y quitar todo lo que espera aquí? No se puede deshacer.",
   "465600105fc596c4": "Cargando la donación de datos…",
+  "5aff01346544c283": "No hay ningún servidor de recogida configurado, así que no se envía nada. Lo que espera aquí se elimina a los 7 días.",
   "d83017fe2118e945": ["A ", ["count"], " elementos ya les toca y saldrán con el próximo envío."],
   "4b0e1811361225ae": ["Envío del siguiente elemento: ", ["time"], "."],
   "3d2d13f5185b89c9": "Lo que espera puede ser sensible. Permite un elemento arriba para enviarlo.",

@@ -13305,6 +13305,7 @@
   ],
   "d86a21ed5f756072": "Poprosić serwer zbierający o usunięcie wszystkiego, co wysłano z tego urządzenia, i usunąć wszystko, co czeka tutaj? Tego nie można cofnąć.",
   "465600105fc596c4": "Wczytywanie przekazywania danych…",
+  "5aff01346544c283": "Nie ustawiono serwera zbierającego, więc nic nie jest wysyłane. To, co tu czeka, jest usuwane po 7 dniach.",
   "d83017fe2118e945": [
     "Elementy, na które przyszła pora: ",
     ["count"],

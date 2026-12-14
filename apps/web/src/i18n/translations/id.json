@@ -12208,6 +12208,7 @@
   ],
   "d86a21ed5f756072": "Minta server pengumpulan menghapus semua yang dikirim dari perangkat ini, dan hapus semua yang menunggu di sini? Tindakan ini tidak dapat dibatalkan.",
   "465600105fc596c4": "Memuat donasi data…",
+  "5aff01346544c283": "Belum ada server pengumpulan yang diatur, jadi tidak ada yang dikirim. Yang menunggu di sini dihapus setelah 7 hari.",
   "d83017fe2118e945": [
     ["count"],
     " item sudah waktunya dan ikut dikirim pada pengiriman berikutnya."

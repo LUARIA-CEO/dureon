@@ -11,8 +11,8 @@ import { sensitiveTopicsOf } from "./pipeline/sensitive.ts";
 import type { OutboundRecord, QueueItem } from "./types.ts";
 
 export const DEFAULT_HOLD_MS = 10 * 60 * 1000;
-/** 민감할 수 있는 항목을 허락 없이 두는 기간. 지나면 보내지 않고 지운다. */
-export const SENSITIVE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+/** 대기 항목을 이 컴퓨터에 두는 가장 긴 기간. 그때까지 나가지 못한 항목은 보내지 않고 지운다. */
+export const QUEUE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** 보낼 곳이 없는 채로 쌓이기만 하는 것을 막는다. 넘으면 오래된 것부터 버린다. */
 export const MAX_QUEUE_ITEMS = 2000;
 
@@ -84,14 +84,14 @@ export class OutboundQueue {
     return true;
   }
 
-  /** 허락받지 못한 채 보류 기간이 지난 민감 항목을 지우고 지운 수를 돌려준다. */
-  expireUnapproved(now: Date = new Date()): number {
+  /**
+   * 보관 기간이 지나도록 나가지 못한 항목을 지우고 지운 수를 돌려준다. 허락받지 못한 민감 항목,
+   * 수집 서버 주소가 없거나 서버에 닿지 못해 남은 항목이 여기에 든다. 오래 묵은 글이 한참 뒤에
+   * 한꺼번에 나가는 일을 막는다.
+   */
+  expire(now: Date = new Date()): number {
     return this.removeWhere(
-      (it) =>
-        it.sensitive !== undefined &&
-        it.sensitive.length > 0 &&
-        it.approved !== true &&
-        new Date(it.record.createdAt).getTime() + SENSITIVE_KEEP_MS <= now.getTime(),
+      (it) => new Date(it.record.createdAt).getTime() + QUEUE_KEEP_MS <= now.getTime(),
     );
   }
 

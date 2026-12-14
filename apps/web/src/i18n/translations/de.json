@@ -12379,6 +12379,7 @@
   ],
   "d86a21ed5f756072": "Den Sammelserver bitten, alles zu löschen, was von diesem Gerät gesendet wurde, und alles Wartende hier zu entfernen? Das kann nicht rückgängig gemacht werden.",
   "465600105fc596c4": "Datenspende wird geladen …",
+  "5aff01346544c283": "Es ist kein Sammelserver eingestellt, daher wird nichts gesendet. Was hier wartet, wird nach 7 Tagen gelöscht.",
   "d83017fe2118e945": [
     ["count"],
     " Einträge sind fällig und werden beim nächsten Senden mitgeschickt."

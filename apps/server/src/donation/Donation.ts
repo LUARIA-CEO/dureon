@@ -165,7 +165,7 @@ const preview = Effect.fn("Donation.preview")(function* (threadId: ThreadId) {
  */
 const dropUnsendable = Effect.fn("Donation.dropUnsendable")(function* (donation: DonationStore) {
   let dropped =
-    donation.dropStale() + donation.queue.expireUnapproved(DateTime.toDateUtc(yield* DateTime.now));
+    donation.dropStale() + donation.queue.expire(DateTime.toDateUtc(yield* DateTime.now));
   const threads = yield* ThreadManagement.ThreadManagementService;
   for (const threadId of donation.queuedThreadIds()) {
     const gone = yield* threads.getThreadRecords(threadId as ThreadId, []).pipe(
@@ -284,7 +284,7 @@ const AUTO_SEND_INTERVAL = Duration.minutes(1);
 const sendAutomatically = Effect.fn("Donation.sendAutomatically")(function* () {
   const donation = yield* store();
   const now = DateTime.toDateUtc(yield* DateTime.now);
-  donation.queue.expireUnapproved(now);
+  donation.queue.expire(now);
   if (donation.endpoint() === null || donation.queue.due(now).length === 0) return;
   if (!donation.state().consented) return;
   yield* sendQueued();

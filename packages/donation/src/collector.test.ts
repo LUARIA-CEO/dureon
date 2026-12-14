@@ -11,7 +11,7 @@ import { createGateway } from "./collector/gateway.ts";
 import { Store, validateRecord } from "./collector/store.ts";
 import { DEFAULT_THRESHOLDS, processUserInput } from "./pipeline/index.ts";
 import { DEFAULT_POLICY } from "./policy.ts";
-import { OutboundQueue, SENSITIVE_KEEP_MS } from "./queue.ts";
+import { OutboundQueue, QUEUE_KEEP_MS } from "./queue.ts";
 import { recordStatus, sendDue, withdraw } from "./sender.ts";
 
 const assert: typeof NodeAssert = NodeAssert;
@@ -384,7 +384,7 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("허락받지 못한 민감 항목은 보류 기간이 지나면 보내지 않고 지운다", () => {
+NodeTest.test("보관 기간이 지나도록 나가지 못한 항목은 보내지 않고 지운다", () => {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "donation-expire-"));
   const queue = new OutboundQueue(NodePath.join(dir, "queue.json"));
   const context = {
@@ -401,10 +401,15 @@ NodeTest.test("허락받지 못한 민감 항목은 보류 기간이 지나면 �
   queue.enqueue(plain!, new Date(0));
   queue.enqueue(health!, new Date(0));
   queue.approve(queue.enqueue(belief!, new Date(0)).id);
-  assert.equal(queue.expireUnapproved(new Date(SENSITIVE_KEEP_MS - 1)), 0);
-  assert.equal(queue.expireUnapproved(new Date(SENSITIVE_KEEP_MS)), 1);
+  assert.equal(queue.expire(new Date(QUEUE_KEEP_MS - 1)), 0);
+  const [later] = processUserInput({ text: "표 머리글을 굵게 해줘" }, [], {
+    ...context,
+    now: new Date(1),
+  });
+  queue.enqueue(later!, new Date(1));
+  assert.equal(queue.expire(new Date(QUEUE_KEEP_MS)), 3);
   assert.deepEqual(
     queue.list().map((item) => item.record.content),
-    [plain!.content, belief!.content],
+    [later!.content],
   );
 });

@@ -12336,6 +12336,7 @@
   ],
   "d86a21ed5f756072": "Demander au serveur de collecte de supprimer tout ce qui a été envoyé depuis cet appareil et supprimer tout ce qui attend ici ? Cette action est irréversible.",
   "465600105fc596c4": "Chargement du don de données…",
+  "5aff01346544c283": "Aucun serveur de collecte n’est défini, donc rien n’est envoyé. Ce qui attend ici est supprimé au bout de 7 jours.",
   "d83017fe2118e945": [
     ["count"],
     " éléments ont atteint leur heure d’envoi et partiront au prochain envoi."

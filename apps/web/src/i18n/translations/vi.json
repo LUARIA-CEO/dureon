@@ -12180,6 +12180,7 @@
   ],
   "d86a21ed5f756072": "Yêu cầu máy chủ thu thập xóa mọi thứ đã gửi từ thiết bị này, và gỡ mọi thứ đang chờ ở đây? Việc này không thể hoàn tác.",
   "465600105fc596c4": "Đang tải phần hiến tặng dữ liệu…",
+  "5aff01346544c283": "Chưa đặt máy chủ thu thập nên không có gì được gửi đi. Những mục đang chờ ở đây sẽ bị xóa sau 7 ngày.",
   "d83017fe2118e945": [["count"], " mục đã đến giờ và sẽ được gửi trong lần gửi tới."],
   "4b0e1811361225ae": ["Mục tiếp theo sẽ được gửi lúc ", ["time"], "."],
   "3d2d13f5185b89c9": "Những gì đang chờ có thể nhạy cảm. Hãy cho phép một mục ở trên để gửi.",

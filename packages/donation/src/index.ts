@@ -11,7 +11,7 @@ export {
   processUserInput,
 } from "./pipeline/index.ts";
 export type { PipelineContext, Thresholds } from "./pipeline/index.ts";
-export { DEFAULT_HOLD_MS, OutboundQueue, SENSITIVE_KEEP_MS } from "./queue.ts";
+export { DEFAULT_HOLD_MS, OutboundQueue, QUEUE_KEEP_MS } from "./queue.ts";
 export { detectSensitive, SENSITIVE_TOPICS } from "./pipeline/sensitive.ts";
 export { checkEndpoint, mySummary, recordStatus, SendError, sendDue, withdraw } from "./sender.ts";
 export type { RecordStatus, SendFailure, SendReport } from "./sender.ts";

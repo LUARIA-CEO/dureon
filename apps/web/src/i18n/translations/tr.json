@@ -12114,6 +12114,7 @@
   ],
   "d86a21ed5f756072": "Toplama sunucusundan bu cihazdan gönderilen her şeyi silmesi istensin ve burada bekleyen her şey kaldırılsın mı? Bu geri alınamaz.",
   "465600105fc596c4": "Veri bağışı yükleniyor…",
+  "5aff01346544c283": "Toplama sunucusu ayarlanmadığı için hiçbir şey gönderilmiyor. Burada bekleyenler 7 gün sonra silinir.",
   "d83017fe2118e945": [["count"], " öğenin zamanı geldi; bir sonraki gönderimde gidecekler."],
   "4b0e1811361225ae": ["Sonraki öğenin gönderim zamanı: ", ["time"], "."],
   "3d2d13f5185b89c9": "Bekleyenler hassas olabilir. Göndermek için yukarıda bir öğeye izin verin.",

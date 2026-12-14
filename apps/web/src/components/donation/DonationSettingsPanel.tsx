@@ -198,7 +198,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     .toSorted()[0];
   const sendStatus =
     state.endpoint === null
-      ? gt`Set the collection server address first.`
+      ? gt`No collection server is set, so nothing is sent. Items waiting here are deleted after 7 days.`
       : readyCount > 0
         ? gt`${{ count: readyCount }} items are due and go out with the next sending.`
         : nextHeldUntil !== undefined
@@ -283,7 +283,9 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                       ? gt({
                           context: "when a possibly sensitive item is sent: only once allowed",
                         })`When allowed`
-                      : formatDateTimeTimestamp(entry.heldUntil, timestampFormat)}
+                      : state.endpoint === null
+                        ? "-"
+                        : formatDateTimeTimestamp(entry.heldUntil, timestampFormat)}
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1">

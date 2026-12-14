@@ -12203,6 +12203,7 @@
   ],
   "d86a21ed5f756072": "Vill du be insamlingsservern radera allt som skickats från den här enheten och ta bort allt som väntar här? Det går inte att ångra.",
   "465600105fc596c4": "Läser in datadonation …",
+  "5aff01346544c283": "Ingen insamlingsserver är inställd, så ingenting skickas. Det som väntar här raderas efter 7 dagar.",
   "d83017fe2118e945": [["count"], " poster står på tur och skickas vid nästa sändning."],
   "4b0e1811361225ae": ["Nästa post skickas ", ["time"], "."],
   "3d2d13f5185b89c9": "Det som väntar kan vara känsligt. Tillåt ett objekt ovan för att skicka det.",
