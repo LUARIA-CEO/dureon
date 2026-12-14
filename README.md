@@ -4,7 +4,7 @@
 
 여러 AI 코딩 에이전트(Codex, Claude Code 등)를 이 컴퓨터에서 한 화면으로 쓰고, 원하는 사람만 대화별로 "직접 쓴 글"을 기부할 수 있게 만든 포크다.
 
-홈페이지와 내려받기: <https://dureon.kr> · 약관과 정책: <https://dureon.kr/legal.html> · 취약점 신고: <https://dureon.kr/security.html>
+홈페이지와 내려받기: <https://dureon.ai> · 약관과 정책: <https://dureon.ai/legal.html> · 취약점 신고: <https://dureon.ai/security.html>
 
 ## 원본과 다른 점
 
@@ -71,7 +71,7 @@ node scripts/set-brand.ts --clear                             # 이름 비우기
 
 ## Windows 설치 파일 만들기
 
-2026-12-14 18:55에 이 저장소의 `22f472a0` 커밋으로 `release/Dureon-0.1.14-x64.exe`(220,774,333바이트, 서명 없음)를 만들었다. SHA-256은 `2C941B5FEB8B591CACAD06D2EA4EDE3DFB2DB4015CCA3642B17E71871E22FB43`이다. 서명하거나 다시 빌드하면 값이 바뀐다. 이 빌드는 `169cfadc` 빌드에서 두 가지를 바꾼 것이다. Claude 로그인 토큰을 읽어 Anthropic 서버를 직접 부르던 원본 기능(사용 한도 재설정 조회와 사용)을 뺐고(`29532343`), 시작 화면과 설정의 개인정보 처리방침 링크를 `https://dureon.kr/privacy.html`로 연결했다(`22f472a0`). 덮어쓰기 설치, 첫 화면, 시작 화면의 처리방침 링크 주소까지 다시 확인했고, 아래 기부 흐름은 `169cfadc` 빌드에서 확인한 내용이다.
+2026-12-14 18:55에 이 저장소의 `22f472a0` 커밋으로 `release/Dureon-0.1.14-x64.exe`(220,774,333바이트, 서명 없음)를 만들었다. SHA-256은 `2C941B5FEB8B591CACAD06D2EA4EDE3DFB2DB4015CCA3642B17E71871E22FB43`이다. 서명하거나 다시 빌드하면 값이 바뀐다. 이 빌드는 `169cfadc` 빌드에서 두 가지를 바꾼 것이다. Claude 로그인 토큰을 읽어 Anthropic 서버를 직접 부르던 원본 기능(사용 한도 재설정 조회와 사용)을 뺐고(`29532343`), 시작 화면과 설정의 개인정보 처리방침 링크를 `https://dureon.ai/privacy.html`로 연결했다(`22f472a0`). 덮어쓰기 설치, 첫 화면, 시작 화면의 처리방침 링크 주소까지 다시 확인했고, 아래 기부 흐름은 `169cfadc` 빌드에서 확인한 내용이다.
 
 이 설치 파일을 Windows 11 PC에 실제로 설치해서 확인한 것:
 
@@ -163,7 +163,7 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
 
 - 아이콘은 모두 하트 표식으로 바꿨다. macOS용 `.icns`는 저장소에 없고 macOS 빌드가 `*-macos-1024.png`에서 만든다. 다만 PNG는 Icon Composer 프로젝트에서 내보낸 것이 아니라 직접 그린 것이라, macOS에서 `vp run icons:check`는 맞지 않는다고 나올 수 있다.
 - 모바일 앱(`apps/mobile`, `apps/mobile-nitro`), 마케팅 사이트(`apps/marketing`), `docs/`의 원본 브랜드. 이 포크는 이 부분을 배포하지 않는다.
-- 개인정보 처리방침: 게시용은 홈페이지의 `privacy.html`이고 앱의 시작 화면과 설정이 `https://dureon.kr/privacy.html`로 연결한다(`apps/web/src/legalLinks.ts`). 홈페이지를 올리기 전에는 이 링크가 열리지 않는다. [PRIVACY.md](./PRIVACY.md)는 그 문서의 초안이다. 운영자 정보, 보유 기간, 제공받는 자 같은 빈칸은 수집을 시작하기 전에 채우고 변호사 검토를 거친다.
+- 개인정보 처리방침: 게시용은 홈페이지의 `privacy.html`이고 앱의 시작 화면과 설정이 `https://dureon.ai/privacy.html`로 연결한다(`apps/web/src/legalLinks.ts`). 홈페이지를 올리기 전에는 이 링크가 열리지 않는다. [PRIVACY.md](./PRIVACY.md)는 그 문서의 초안이다. 운영자 정보, 보유 기간, 제공받는 자 같은 빈칸은 수집을 시작하기 전에 채우고 변호사 검토를 거친다.
 - 배포 전에 채워야 하는 그 밖의 주소: 릴리스 페이지, 사용 설명서.
 - macOS·Linux 빌드는 이 저장소에서 만들어 보지 못했다(Windows PC에서 작업했다). macOS는 위 "macOS 설치 파일 만들기"대로 만든다. 식별자는 테스트가 덮는 범위까지 바꿨다. Linux 화면 캡처 도우미 가운데 Rust로 된 두 개(`native/kde-snap-shot`, `native/hyprland-snap-shot`)는 Windows에서 `cargo check --locked --tests --target x86_64-unknown-linux-gnu`로 컴파일 검사만 통과시켰고, GNOME 확장(`apps/desktop/gnome-extension`)은 자체 단위 테스트만 돌렸다. 어느 것도 실제 Linux 데스크톱에서 실행해 보지는 못했다. macOS나 Linux 빌드를 내기 전에 해당 운영체제에서 빌드와 테스트를 돌려야 한다. `packaging/aur`의 Arch 패키지 정의는 원본 것 그대로이고 쓰지 않는다.
 - 명령줄 이름은 원본과 같은 `t3`이다. 그래서 자동으로 PATH에 넣지 않는다. 환경 변수 이름(`T3CODE_*`), 앱 제어용 파이프 이름, 사용자 에이전트 문자열 같은 내부 이름도 원본 것 그대로다. 이 이름들은 운영체제에 등록되지 않거나 데이터 폴더별로 따로 만들어진다.
