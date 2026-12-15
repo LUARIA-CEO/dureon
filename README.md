@@ -173,9 +173,14 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
 
 **Mac 없이 만들기.** `.github/workflows/fork-desktop.yml`이 GitHub의 macOS 러너에서 같은 빌드를 돌린다. 이 저장소를 자체 GitHub 저장소에 올린 뒤 Actions → "Fork desktop build" → Run workflow를 누르면 macOS arm64, macOS x64, Windows x64, Linux x64(AppImage) 설치 파일과 SHA-256 값이 실행 결과의 Artifacts에 14일 동안 남는다. 아무 데도 게시하지 않는다.
 
-- 이 워크플로는 아직 한 번도 돌려 보지 못했다. 처음 돌릴 때 고칠 곳이 나올 수 있다.
-- 이 저장소는 2026-12-14 특허 출원 뒤에 공개했다. 공개 저장소에서는 GitHub가 제공하는 표준 러너를 무료로 쓴다. 원본에서 온 워크플로가 저절로 돌지 않도록 Actions는 꺼 두었으니, 이 워크플로를 돌릴 때 저장소 설정 → Actions에서 켠다.
-- 원본에서 온 다른 워크플로는 원본 회사의 러너(`blacksmith-*`)를 지정하고 있어서 자체 저장소에서는 실행되지 않는다. 저장소 설정에서 꺼 두는 편이 깔끔하다.
+- 2026-12-15에 `677c372c` 커밋으로 처음 끝까지 돌렸다(실행 49453663888). 네 작업이 모두 성공했고 결과물은 2026-12-29까지 그 실행의 Artifacts에 남는다. 릴리스나 홈페이지에는 올리지 않았다.
+  - `Dureon-0.1.14-arm64.dmg` SHA-256 `fce2b5758d6a091091787ccbc52fc32d61a92f05bea72d33c8a3ea51dd7e6266`
+  - `Dureon-0.1.14-x64.dmg` SHA-256 `3acec0331ec312434db42d66bb942af0c65fef239d27dfa48a8e0fa31f5a8a6c`
+  - `Dureon-x86_64.AppImage` SHA-256 `4406f1e2e56cec96c87ddbb705ad5741ce9d3dd518f74ad39c37059a60a61d85`
+  - `Dureon-0.1.14-x64.exe` SHA-256 `227785e998aeb0cedaeb78e34ecc08a638fc5961294b2ef4d63a858688ae2881` (러너에서 새로 만든 것이라 릴리스에 올린 이 PC 빌드와 해시가 다르다)
+- 만들어지는 것까지만 확인했다. macOS 판과 Linux 판은 실제 기기에서 열어 보지 못했다. macOS 판은 서명 없이 만든 것이다(아래 "서명과 공증").
+- 첫 실행(`58f2aea8`)에서는 Linux 작업만 멈췄다. electron-builder가 `homepage` 없이는 AppImage와 deb를 만들지 않아서였고, `scripts/build-desktop-artifact.ts`의 stage `package.json`에 `homepage`를 넣어 고쳤다.
+- 이 저장소는 2026-12-14 특허 출원 뒤에 공개했다. 공개 저장소에서는 GitHub가 제공하는 표준 러너를 무료로 쓴다. 2026-12-15에 저장소의 Actions를 켜고, 원본에서 온 워크플로 30개는 저절로 돌지 않게 하나씩 꺼 두었다(Actions → 워크플로 → Disable workflow). 지금 켜져 있는 것은 "Fork desktop build" 하나다. 원본을 새로 합치면 새 워크플로가 켜진 채 들어올 수 있으니 합친 뒤 목록을 다시 본다.
 
 **서명과 공증.** 서명하지 않은 앱은 내려받은 Mac에서 바로 열리지 않는다. macOS가 실행을 막고, 이용자가 시스템 설정 → 개인정보 보호 및 보안에서 "그래도 열기"를 눌러야 한다. 배포하려면 Apple Developer Program(연 99달러)에 가입해 Developer ID Application 인증서와 App Store Connect API 키를 받아야 한다. 저장소 Secrets에 아래 다섯 값을 넣으면 워크플로가 서명과 공증까지 한다.
 
