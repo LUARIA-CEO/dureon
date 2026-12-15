@@ -171,9 +171,10 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
 
 결과는 `release/Dureon-<버전>-arm64.dmg`와 `release/Dureon-<버전>-x64.dmg`다.
 
-**Mac 없이 만들기.** `.github/workflows/fork-desktop.yml`이 GitHub의 macOS 러너에서 같은 빌드를 돌린다. 이 저장소를 자체 GitHub 저장소에 올린 뒤 Actions → "Fork desktop build" → Run workflow를 누르면 macOS arm64, macOS x64, Windows x64, Linux x64(AppImage) 설치 파일과 SHA-256 값이 실행 결과의 Artifacts에 14일 동안 남는다. 아무 데도 게시하지 않는다.
+**Mac 없이 만들기.** `.github/workflows/fork-desktop.yml`이 GitHub의 macOS 러너에서 같은 빌드를 돌린다. 이 저장소를 자체 GitHub 저장소에 올린 뒤 Actions → "Fork desktop build" → Run workflow를 누르면 macOS arm64, macOS x64, Windows x64, Linux x64(AppImage) 설치 파일과 SHA-256 값이 실행 결과의 Artifacts에 14일 동안 남는다. 워크플로는 아무 데도 게시하지 않는다. 릴리스에 올리는 일은 사람이 따로 한다.
 
-- 2026-12-15에 `677c372c` 커밋으로 처음 끝까지 돌렸다(실행 49453663888). 네 작업이 모두 성공했고 결과물은 2026-12-29까지 그 실행의 Artifacts에 남는다. 릴리스나 홈페이지에는 올리지 않았다.
+- 2026-12-15에 `677c372c` 커밋으로 처음 끝까지 돌렸다(실행 49453663888). 네 작업이 모두 성공했고 결과물은 2026-12-29까지 그 실행의 Artifacts에 남는다.
+- 같은 날 macOS 두 파일과 Linux 파일을 `v0.1.14-beta.8` 릴리스에 "실제 기기 확인 전"이라고 표시해 올렸다. 올린 뒤 GitHub가 계산해 보여 주는 SHA-256 값이 아래 해시와 같은지 확인했다. 홈페이지의 내려받기에는 실제 기기에서 확인한 뒤에 올린다. 러너에서 만든 Windows 파일은 올리지 않았다(릴리스의 Windows 파일은 이 PC 빌드 그대로다).
   - `Dureon-0.1.14-arm64.dmg` SHA-256 `fce2b5758d6a091091787ccbc52fc32d61a92f05bea72d33c8a3ea51dd7e6266`
   - `Dureon-0.1.14-x64.dmg` SHA-256 `3acec0331ec312434db42d66bb942af0c65fef239d27dfa48a8e0fa31f5a8a6c`
   - `Dureon-x86_64.AppImage` SHA-256 `4406f1e2e56cec96c87ddbb705ad5741ce9d3dd518f74ad39c37059a60a61d85`
