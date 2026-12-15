@@ -39,7 +39,7 @@ node src/eval/measurePii.ts 내묶음.real.jsonl --show  # 실제 입력으로 �
 
 ## 수집 서버 참조 구현
 
-`packages/donation/src/collector`는 개발과 시험용이다. 운영하려면 인증, 데이터베이스, 백업, TLS를 붙여야 한다. 지금 들어 있는 것:
+`packages/donation/src/collector`가 수집 서버의 규칙이고, 저장소는 둘 가운데 하나를 고른다. 파일에 두는 쪽은 개발과 시험용이고, Postgres에 두는 쪽(`infra/collector`)은 Vercel 함수로 올릴 수 있다. 어느 쪽이든 운영하려면 백업과 접근 통제를 따로 갖춰야 한다. 지금 들어 있는 것:
 
 - 기부자 키별 가명, 추가만 하는 해시 사슬 원장, 데이터셋 버전과 제외 목록, 철회하면 본문 삭제와 점수 취소.
 - 받을 때의 검수(`collector/review.ts`): 개인정보 가리기를 한 번 더 하고, 가린 뒤 남는 글이 없으면 받지 않는다. 더 가린 것이 있으면 원장에 `refined`로 남긴다. 데이터셋 버전을 만들 때 같은 검수를 그때의 규칙으로 다시 하고, 넘긴 뒤에 더 가린 레코드는 회수 목록에 싣는다.
@@ -48,8 +48,43 @@ node src/eval/measurePii.ts 내묶음.real.jsonl --show  # 실제 입력으로 �
 - 기록마다 확인한 약관의 표시(`termsId`)를 두고, 약관이 끝나면(`POST /v1/admin/terms`) 그 기록을 묶음에서 빼고 회수 목록에 싣는다. 기부자가 붙인 표시는 가리키는 기록에 묶어 두고, 평가용으로 낼 때만 딸려 보낸다.
 - 파생 레코드와 계보(`POST /v1/admin/derived`): 새 자료 만들기를 허락한 기록만 입력으로 받고, 입력이 철회되면 파생도 함께 지운다. 공개용 버전(`purpose: "public"`)은 공개를 허락한 지 `graceDays`(기본 30일)가 지난 기록만 싣고, 뺀 기록의 목록을 `GET /v1/public/recall/<버전>`으로 낸다.
 - 기부자 속성(`POST /v1/profile`)은 기록과 다른 파일에 두고, 같은 조합이 5명 미만이면 넓은 묶음으로 바꿔 낸다. 이용 양상 집계는 `GET /v1/admin/stats`.
-- 접근 기록 `access-YYYY-MM.jsonl`: 기부자 요청은 시각·경로·결과만, 관리 요청은 IP까지 남긴다. IP별 1분 300회, 기부자별 1분 60회로 제한하고, 한 번에 레코드 200개까지 받는다.
+- 접근 기록: 기부자 요청은 시각·경로·결과만 남긴다. 파일 저장소(`access-YYYY-MM.jsonl`)는 관리 요청에 IP까지 남기고, Postgres 저장소(`access_log` 표)는 IP를 어디에도 두지 않는다. IP별 1분 300회, 기부자별 1분 60회로 제한하고, 한 번에 레코드 200개까지 받는다. 이 제한은 서버 프로세스마다 따로 세므로, 인스턴스가 여럿인 Vercel에서는 대략의 제한이다.
 - 납품: `node src/collector/deliver.ts <데이터 폴더> create <버전> <받는 곳>`이 `deliveries/<id>/data.jsonl`과 `datasheet.json`을 만든다. 레코드 식별자 대신 납품마다 다른 식별자를 쓰고, 받은 날짜 대신 받은 달만 넣는다. `recall <납품 id>`는 그 뒤 철회된 레코드의 납품용 식별자를 낸다. 같은 일을 관리 경로 `/v1/admin/deliveries`로도 한다.
+
+### 내 컴퓨터에서 돌리기 (파일 저장소)
+
+```sh
+cd packages/donation
+DONATION_SERVER_DATA=./collector-data DONATION_ADMIN_TOKEN=<16자 이상> PORT=8787 node src/collector/main.ts
+```
+
+`PORT`(기본 8787), `DONATION_SERVER_DATA`(자료 폴더, 기본 `./server-data`), `DONATION_ADMIN_TOKEN`(없으면 관리 경로를 쓸 수 없다)을 읽는다. 이 서버는 바로 기부를 받는다. `COLLECTOR_OPEN=false`로 닫을 수 있다.
+
+### Vercel에 올리기 (Postgres 저장소)
+
+함수 하나가 `/v1/*`를 모두 받고, 자료는 Postgres의 표에 둔다. Vercel의 GitHub 연동을 쓰지 않고, 만든 폴더를 명령줄로 올린다.
+
+```sh
+cd infra/collector
+DATABASE_URL=postgres://... node src/createSchema.ts   # 표 만들기. 여러 번 돌려도 된다
+node scripts/build.ts                                   # dist/에 배포 폴더를 만든다
+cd dist
+vercel deploy --prod                                    # 처음에는 vercel link로 프로젝트를 잇는다
+```
+
+Vercel 프로젝트에 넣을 환경 변수:
+
+| 이름                          | 뜻                                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | Postgres 주소. 없으면 `POSTGRES_URL`을 쓴다.                                                |
+| `DONATION_ADMIN_TOKEN`        | 관리 경로의 토큰(16자 이상). 없으면 관리 경로가 닫힌다.                                     |
+| `COLLECTOR_OPEN`              | `true`일 때만 새 기부와 속성을 받는다. 그 전에는 503으로 답하고, 철회와 조회는 그대로 된다. |
+| `COLLECTOR_ALLOWED_COUNTRIES` | 기부자 요청을 받는 나라(쉼표로 나열, 기본 `KR`). 그 밖에서 온 기부자 요청은 403으로 답한다. |
+
+- 함수는 `icn1`(서울)에서 돌고(`dist/vercel.json`), 처음 불릴 때 표가 있는지 한 번 확인한다.
+- 나라는 Vercel이 붙이는 `x-vercel-ip-country`로 가린다. 이 값이 없는 요청(내 컴퓨터의 서버)은 막지 않는다.
+- 함수에는 파일을 둘 곳이 없어 `POST /v1/admin/deliveries`는 오류로 답한다. 납품과 공개 파일은 운영자의 컴퓨터에서 `DATABASE_URL=... node src/deliver.ts <파일을 둘 폴더> create <버전> <받는 곳>`으로 만든다(`list`, `recall`, `publish`도 같다).
+- 관리 경로로 바꾼 정책 표는 Postgres에 남아, 다시 바꿀 때까지 코드에 든 기본 표보다 앞선다. 파일 저장소에서는 서버를 다시 켜면 기본 표로 돌아간다.
 
 배포판을 만들기 전에 운영하는 수집 서버 주소를 `apps/server/src/donation/DonationStore.ts`의 `DEFAULT_COLLECTION_ENDPOINT`에 넣는다. 비워 두면 기부자가 설정 → 데이터 기부에서 주소를 직접 적어야 보낼 수 있다. 기부자가 적은 주소가 있으면 그쪽을 쓴다. 넣은 주소도 기부자가 적는 주소와 같은 검사(`https://`만, 같은 PC 주소는 예외)를 거친다.
 

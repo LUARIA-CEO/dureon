@@ -1,0 +1,23 @@
+{
+  "name": "@t3tools/collector",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "node scripts/build.ts",
+    "deliver": "node src/deliver.ts",
+    "schema": "node src/createSchema.ts",
+    "test": "node --test \"src/*.test.ts\"",
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@t3tools/donation": "workspace:*",
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.4.6",
+    "@electric-sql/pglite-socket": "0.1.6",
+    "@types/node": "catalog:",
+    "@types/pg": "8.23.1",
+    "esbuild": "0.28.2"
+  }
+}

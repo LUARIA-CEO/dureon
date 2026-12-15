@@ -10,6 +10,26 @@
     "./collector": {
       "types": "./src/collector/gateway.ts",
       "import": "./src/collector/gateway.ts"
+    },
+    "./collector/deliverCommand": {
+      "types": "./src/collector/deliverCommand.ts",
+      "import": "./src/collector/deliverCommand.ts"
+    },
+    "./collector/fileBackend": {
+      "types": "./src/collector/fileBackend.ts",
+      "import": "./src/collector/fileBackend.ts"
+    },
+    "./collector/storage": {
+      "types": "./src/collector/storage.ts",
+      "import": "./src/collector/storage.ts"
+    },
+    "./collector/store": {
+      "types": "./src/collector/store.ts",
+      "import": "./src/collector/store.ts"
+    },
+    "./collector/suite": {
+      "types": "./src/collector/suite.ts",
+      "import": "./src/collector/suite.ts"
     }
   },
   "scripts": {
