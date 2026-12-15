@@ -404,6 +404,21 @@ describe("DesktopWindow", () => {
     );
   });
 
+  it("shrinks the default window on small or scaled displays", () => {
+    assert.deepEqual(
+      DesktopWindow.fitDefaultMainWindowSize({ width: 1920, height: 1032 }),
+      DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE,
+    );
+    assert.deepEqual(DesktopWindow.fitDefaultMainWindowSize({ width: 1280, height: 672 }), {
+      width: 1024,
+      height: 571,
+    });
+    assert.deepEqual(
+      DesktopWindow.fitDefaultMainWindowSize(null),
+      DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE,
+    );
+  });
+
   it("rejects renderer navigations whose origin only serializes as null", () => {
     for (const applicationUrl of ["donation-client://app/", "donation-client-dev://app/"]) {
       assert.isTrue(

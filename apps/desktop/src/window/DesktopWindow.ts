@@ -270,6 +270,19 @@ export function resolveInitialMainWindowBounds(
   return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
 }
 
+/** The default size overflows small or scaled displays (1280x720 DIP at 150% on a 1080p laptop). */
+export function fitDefaultMainWindowSize(
+  workArea: { readonly width: number; readonly height: number } | null,
+): { readonly width: number; readonly height: number } {
+  const size = DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+  if (workArea === null) return size;
+  const min = DesktopAppSettings.MIN_MAIN_WINDOW_SIZE;
+  return {
+    width: Math.max(min.width, Math.min(size.width, Math.floor(workArea.width * 0.8))),
+    height: Math.max(min.height, Math.min(size.height, Math.floor(workArea.height * 0.85))),
+  };
+}
+
 function buildConnectingSplashDataUrl(
   shouldUseDarkColors: boolean,
   progress: DatabaseMigrationProgress | null,
@@ -473,6 +486,7 @@ export const make = Effect.gen(function* () {
         return {
           _tag: "Success" as const,
           bounds: Electron.screen.getAllDisplays().map((display) => display.bounds),
+          primaryWorkArea: Electron.screen.getPrimaryDisplay().workAreaSize,
         };
       } catch (cause) {
         return { _tag: "Failure" as const, cause };
@@ -491,7 +505,11 @@ export const make = Effect.gen(function* () {
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const window = yield* electronWindow.create({
-      ...initialBounds,
+      ...(initialBounds === DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE
+        ? fitDefaultMainWindowSize(
+            displayBoundsResult._tag === "Success" ? displayBoundsResult.primaryWorkArea : null,
+          )
+        : initialBounds),
       minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
       minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
       show: false,
