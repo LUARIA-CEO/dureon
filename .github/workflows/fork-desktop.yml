@@ -46,6 +46,12 @@ jobs:
             target: nsis
             arch: x64
             rust_target: x86_64-pc-windows-msvc
+          - label: Linux x64
+            runner: ubuntu-24.04
+            platform: linux
+            target: AppImage
+            arch: x64
+            rust_target: x86_64-unknown-linux-gnu
     steps:
       # actions/checkout's credential cleanup runs submodule foreach, which fails
       # on the orphaned gitlinks in the vendored .repos tree. The token header is
@@ -63,6 +69,13 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git checkout --detach FETCH_HEAD
+
+      - name: Install Linux build packages
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y build-essential libsecret-1-dev pkg-config imagemagick
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
@@ -127,7 +140,7 @@ jobs:
           set -euo pipefail
           cd release
           shopt -s nullglob
-          files=(*.dmg *.zip *.exe)
+          files=(*.dmg *.zip *.exe *.AppImage)
           if command -v sha256sum >/dev/null; then
             sha256sum "${files[@]}" | tee "SHA256SUMS-${{ matrix.platform }}-${{ matrix.arch }}.txt"
           else
@@ -142,6 +155,7 @@ jobs:
             release/*.dmg
             release/*.zip
             release/*.exe
+            release/*.AppImage
             release/SHA256SUMS-*.txt
           if-no-files-found: error
           # The installers are already compressed.
