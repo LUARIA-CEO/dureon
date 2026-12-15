@@ -179,6 +179,11 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
   - `Dureon-0.1.14-x64.dmg` SHA-256 `3acec0331ec312434db42d66bb942af0c65fef239d27dfa48a8e0fa31f5a8a6c`
   - `Dureon-x86_64.AppImage` SHA-256 `4406f1e2e56cec96c87ddbb705ad5741ce9d3dd518f74ad39c37059a60a61d85`
   - `Dureon-0.1.14-x64.exe` SHA-256 `227785e998aeb0cedaeb78e34ecc08a638fc5961294b2ef4d63a858688ae2881` (러너에서 새로 만든 것이라 릴리스에 올린 이 PC 빌드와 해시가 다르다)
+- 2026-12-15 저녁에 `1a91191b` 커밋(작은 화면에서 처음 창을 줄이는 수정)으로 다시 돌렸다(실행 49512026217). macOS x64 작업이 서버 컴파일 캐시를 만드는 단계에서 시간 초과(`spawnSync … ETIMEDOUT`)로 한 번 실패했고, 그 작업만 다시 돌려 성공했다. 네 파일을 `v0.1.14-beta.9` 릴리스에 올렸다. 이번에는 Windows 파일도 러너에서 만든 것이다. 이 PC(Windows 11)에 설치해 열리는 것을 확인했고, 처음 창 크기를 쟀다(1920×1080 화면: 100%에서 1116×788, `--force-device-scale-factor=1.5`에서 1558×889, 고치기 전 1672×1043). macOS·Linux 파일은 이번에도 "실제 기기 확인 전"이다. 베타 8 릴리스에는 새 판 안내를 붙였다.
+  - `Dureon-0.1.14-x64.exe` SHA-256 `f5c945aa2d59f08cbcc9e57523b8febf89efd95f732f8da1a33f66bcf4c2e661`
+  - `Dureon-0.1.14-arm64.dmg` SHA-256 `9e065235894d2c3182a7133e5bfaaa7ca42cf08bb70c3df06731c2799f7fff76`
+  - `Dureon-0.1.14-x64.dmg` SHA-256 `dc0fa040c7769ed6214ce816b42b9dcdd2defbf4d84849dff3990811beeb06dd`
+  - `Dureon-x86_64.AppImage` SHA-256 `f30db15cb3c26f830213285a2c3075b38bf338152308fb4e8158ab7dc2348364`
 - 만들어지는 것까지만 확인했다. macOS 판과 Linux 판은 실제 기기에서 열어 보지 못했다. macOS 판은 서명 없이 만든 것이다(아래 "서명과 공증").
 - 첫 실행(`58f2aea8`)에서는 Linux 작업만 멈췄다. electron-builder가 `homepage` 없이는 AppImage와 deb를 만들지 않아서였고, `scripts/build-desktop-artifact.ts`의 stage `package.json`에 `homepage`를 넣어 고쳤다.
 - 이 저장소는 2026-12-14 특허 출원 뒤에 공개했다. 공개 저장소에서는 GitHub가 제공하는 표준 러너를 무료로 쓴다. 2026-12-15에 저장소의 Actions를 켜고, 원본에서 온 워크플로 30개는 저절로 돌지 않게 하나씩 꺼 두었다(Actions → 워크플로 → Disable workflow). 지금 켜져 있는 것은 "Fork desktop build" 하나다. 원본을 새로 합치면 새 워크플로가 켜진 채 들어올 수 있으니 합친 뒤 목록을 다시 본다.
