@@ -299,3 +299,89 @@ it("keeps excluded folders absolute and matches the folders inside them", () => 
   expect(isInExcludedFolder("/home/me/JOB", excluded)).toBe(false);
   expect(isInExcludedFolder(undefined, excluded)).toBe(false);
 });
+
+it("links a thread's items with a short-lived random id, or not at all when linking is off", () => {
+  const store = newStore();
+  consent(store);
+  store.setThreadEnabled("thread-1", true);
+  const capture = (text: string, nowMs: number) =>
+    store.capture({
+      threadId: "thread-1",
+      text,
+      driverKind: "codex",
+      priorAssistantTexts: [],
+      nowMs,
+    });
+  const sessions = () => store.queue.list().map((item) => item.record.sessionId);
+
+  capture("서울 인구가 몇 명인지 알려줘", 0);
+  capture("부산 인구도 알려줘", 30_000);
+  expect(new Set(sessions()).size).toBe(1);
+  expect(store.state().queue.map((entry) => [entry.context?.turn, entry.context?.gap])).toEqual([
+    [1, "first"],
+    [2, "under1m"],
+  ]);
+
+  // A day later the id is a new one, while the message count carries on.
+  capture("대구 인구도 알려줘", 25 * 60 * 60 * 1000);
+  expect(new Set(sessions()).size).toBe(2);
+  expect(store.state().queue[2]?.context?.turn).toBe(3);
+
+  store.setOptions({ linkTurns: false, derive: true, publicRelease: false }, 0);
+  capture("광주 인구도 알려줘", 25 * 60 * 60 * 1000 + 1000);
+  capture("대전 인구도 알려줘", 25 * 60 * 60 * 1000 + 2000);
+  expect(new Set(sessions()).size).toBe(4);
+  expect(store.queue.list().map((item) => item.record.scopes)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    ["derive"],
+    ["derive"],
+  ]);
+});
+
+it("sends a person's marks as a record naming the item, and drops them with the item", () => {
+  const store = newStore();
+  consent(store);
+  store.setThreadEnabled("thread-1", true);
+  const [entry] = store.capture({
+    threadId: "thread-1",
+    text: "서울 인구가 몇 명인지 알려줘",
+    driverKind: "codex",
+    priorAssistantTexts: [],
+    nowMs: 0,
+  });
+  expect(store.annotateQueueItem(entry!.id, { outcome: "solved" }, 1000)).toBe(true);
+  expect(store.annotateQueueItem(entry!.id, { outcome: "partly", difficulty: "hard" }, 2000)).toBe(
+    true,
+  );
+
+  // The person sees one row carrying the marks; two records wait underneath.
+  expect(store.state().queue.map(({ outcome, difficulty }) => [outcome, difficulty])).toEqual([
+    ["partly", "hard"],
+  ]);
+  const [item, mark] = store.queue.list();
+  expect(mark?.record).toMatchObject({
+    recordType: "annotation",
+    usageTag: "eval_only",
+    annotation: { target: item?.record.ref, outcome: "partly", difficulty: "hard" },
+  });
+  expect(mark?.record.content).toBeUndefined();
+
+  store.removeQueueItem(entry!.id);
+  expect(store.queue.list()).toEqual([]);
+});
+
+it("keeps the profile until it is taken back, and asks the server to delete it then", () => {
+  const store = newStore();
+  consent(store);
+  expect(store.unsyncedProfile()).toBeUndefined();
+  store.setProfile({ occupation: "developer", field: "software" }, 0);
+  expect(store.unsyncedProfile()).toEqual({ occupation: "developer", field: "software" });
+  store.markProfileSynced();
+  expect(store.unsyncedProfile()).toBeUndefined();
+
+  store.revokeConsent();
+  expect(store.state().profile).toEqual({});
+  expect(store.unsyncedProfile()).toBeNull();
+});

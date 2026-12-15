@@ -1,7 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- plain synchronous store shared with the queue in @t3tools/donation.
 // @effect-diagnostics globalDate:off -- the engine in @t3tools/donation takes plain Date values.
 // Donation state and queue on disk, plus the pure capture/preview logic.
-// Model output is only compared against here; it never enters a record.
+// Model output is only compared against here. It enters a record only for a service registered in
+// the collection policy as allowing it, and this build registers none.
 
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -15,6 +16,11 @@ import {
   providerClassOf,
   readJsonFile,
   writeJsonFile,
+  usageTagFor,
+  type AnnotationContent,
+  type ConsentScope,
+  type ContextInfo,
+  type DonorProfile,
   type InputSpan,
   type OutboundRecord,
   type QueueItem,
@@ -23,7 +29,7 @@ import {
 } from "@t3tools/donation";
 
 /** Bump when the consent text changes what a person agrees to; everyone is then asked again. */
-export const DONATION_CONSENT_VERSION = "consent-v4";
+export const DONATION_CONSENT_VERSION = "consent-v5";
 /**
  * The kinds of record this consent text asks to give, kept with the consent. Nothing of another
  * kind leaves the device, even if the engine starts producing it.
@@ -32,7 +38,11 @@ export const DONATION_CONSENT_DATA_TYPES: ReadonlyArray<OutboundRecord["recordTy
   "instruction",
   "corrective_turn",
   "edit_op",
+  "annotation",
 ];
+/** A thread's random id is replaced after this many items or this long, so chains stay short. */
+const LINK_MAX_TURNS = 20;
+const LINK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Prior agent replies a message is compared against. Older ones are rarely quoted back. */
 const MAX_PRIOR_ASSISTANT_TEXTS = 30;
 /** Sent records kept for withdrawing one by one. Older ones go with "withdraw everything". */
@@ -53,6 +63,28 @@ export interface DonationQueueEntry extends DonationRecordSummary {
   readonly createdAt: string;
   readonly sensitive: ReadonlyArray<SensitiveTopic>;
   readonly approved: boolean;
+  readonly context?: Omit<ContextInfo, "rules">;
+  readonly outcome?: NonNullable<AnnotationContent["outcome"]>;
+  readonly difficulty?: NonNullable<AnnotationContent["difficulty"]>;
+}
+
+export interface DonationOptions {
+  readonly linkTurns: boolean;
+  readonly derive: boolean;
+  readonly publicRelease: boolean;
+}
+
+const DEFAULT_OPTIONS: DonationOptions = { linkTurns: true, derive: false, publicRelease: false };
+
+/** What a donating thread is known by outside this device, and where its next item sits. */
+interface ThreadLink {
+  id: string;
+  startedAt: string;
+  /** Items sent under `id`. */
+  linked: number;
+  /** Items since donation was turned on for the thread. */
+  turns: number;
+  lastAt?: string;
 }
 
 export interface DonationSentEntry extends DonationRecordSummary {
@@ -72,6 +104,8 @@ export interface DonationState {
   readonly sent: ReadonlyArray<DonationSentEntry>;
   readonly endpoint: string | null;
   readonly excludedFolders: ReadonlyArray<string>;
+  readonly options: DonationOptions;
+  readonly profile: DonorProfile;
 }
 
 export interface DonationPreviewRow {
@@ -113,8 +147,19 @@ interface PersistedState {
   /** Record kinds agreed to. Missing in consents from older builds, which agreed to the same text. */
   consentDataTypes?: Array<OutboundRecord["recordType"]>;
   endpoint: string | null;
-  /** Thread id to the random session id sent in its place. `true` comes from an older build. */
-  threads: Record<string, string | true>;
+  /** Thread id to what is sent in its place. A string or `true` comes from an older build. */
+  threads: Record<string, ThreadLink | string | true>;
+  options?: Partial<DonationOptions>;
+  /** When each extra permission was last turned on: the record of that separate consent. */
+  optionsAgreedAt?: Partial<Record<"derive" | "publicRelease" | "profile", string>>;
+  profile?: DonorProfile;
+  /** The collection server has not been told about the latest `profile` yet. */
+  profileUnsynced?: boolean;
+  /**
+   * Consent was taken back while the collection server could not be asked to delete what it holds.
+   * Nothing is sent until that request has gone through.
+   */
+  withdrawalOwed?: boolean;
   /** How long an item waits before it is sent. Only set by hand, for tests and trials. */
   holdMs?: number;
   /** Written by older builds; moved into the key file on first use. */
@@ -196,15 +241,51 @@ function summarizeRecord(record: OutboundRecord): DonationRecordSummary {
   return { recordType: record.recordType, usageTag: record.usageTag, summary };
 }
 
-const queueEntry = (item: QueueItem): DonationQueueEntry => ({
-  ...summarizeRecord(item.record),
-  id: item.id,
-  heldUntil: item.heldUntil,
-  provider: item.record.provider,
-  threadId: item.threadId ?? item.record.sessionId,
-  createdAt: item.record.createdAt,
-  sensitive: item.sensitive ?? [],
-  approved: item.approved === true,
+const queueEntry = (item: QueueItem, marks?: AnnotationContent): DonationQueueEntry => {
+  const context = item.record.context;
+  return {
+    ...summarizeRecord(item.record),
+    id: item.id,
+    heldUntil: item.heldUntil,
+    provider: item.record.provider,
+    threadId: item.threadId ?? item.record.sessionId,
+    createdAt: item.record.createdAt,
+    sensitive: item.sensitive ?? [],
+    approved: item.approved === true,
+    ...(context === undefined
+      ? {}
+      : {
+          context: {
+            turn: context.turn,
+            gap: context.gap,
+            request: context.request,
+            length: context.length,
+            script: context.script,
+          },
+        }),
+    ...(marks?.outcome === undefined ? {} : { outcome: marks.outcome }),
+    ...(marks?.difficulty === undefined ? {} : { difficulty: marks.difficulty }),
+  };
+};
+
+/** Waiting items as the person sees them: marks show on the item they name, not as rows. */
+function queueEntries(items: ReadonlyArray<QueueItem>): Array<DonationQueueEntry> {
+  const marks = new Map(
+    items.flatMap((item) =>
+      item.record.annotation === undefined
+        ? []
+        : [[item.record.annotation.target, item.record.annotation] as const],
+    ),
+  );
+  return items
+    .filter((item) => item.record.recordType !== "annotation")
+    .map((item) => queueEntry(item, marks.get(item.record.ref ?? "")));
+}
+
+const cleanProfile = (profile: DonorProfile | undefined): DonorProfile => ({
+  ...(profile?.occupation === undefined ? {} : { occupation: profile.occupation }),
+  ...(profile?.field === undefined ? {} : { field: profile.field }),
+  ...(profile?.experience === undefined ? {} : { experience: profile.experience }),
 });
 
 const priorTexts = (texts: ReadonlyArray<string>) => texts.slice(-MAX_PRIOR_ASSISTANT_TEXTS);
@@ -254,11 +335,72 @@ export class DonationStore {
       consentVersion: DONATION_CONSENT_VERSION,
       consentedAt: consented ? s.consentedAt : null,
       enabledThreadIds: consented ? Object.keys(s.threads) : [],
-      queue: this.queue.list().map(queueEntry),
+      queue: queueEntries(this.queue.list()),
       sent: this.sentList(),
       endpoint: s.endpoint ?? defaultEndpoint(),
       excludedFolders: s.excludedFolders ?? [],
+      options: { ...DEFAULT_OPTIONS, ...s.options },
+      profile: cleanProfile(s.profile),
     };
+  }
+
+  setOptions(options: DonationOptions, nowMs: number): void {
+    const s = this.read();
+    const before = { ...DEFAULT_OPTIONS, ...s.options };
+    const agreedAt = { ...s.optionsAgreedAt };
+    for (const key of ["derive", "publicRelease"] as const) {
+      if (options[key] && !before[key]) agreedAt[key] = new Date(nowMs).toISOString();
+      if (!options[key]) delete agreedAt[key];
+    }
+    this.write({ ...s, options: { ...options }, optionsAgreedAt: agreedAt });
+  }
+
+  /** Keeps what the person says about themselves; the collection server is told on the next send. */
+  setProfile(profile: DonorProfile, nowMs: number): void {
+    const s = this.read();
+    const cleaned = cleanProfile(profile);
+    const { profile: _since, ...agreedAt } = s.optionsAgreedAt ?? {};
+    this.write({
+      ...s,
+      profile: cleaned,
+      profileUnsynced: true,
+      optionsAgreedAt:
+        Object.keys(cleaned).length === 0
+          ? agreedAt
+          : { ...agreedAt, profile: _since ?? new Date(nowMs).toISOString() },
+    });
+  }
+
+  /** The profile the collection server still has to be told about; `null` asks it to delete. */
+  unsyncedProfile(): DonorProfile | null | undefined {
+    const s = this.read();
+    if (s.profileUnsynced !== true) return undefined;
+    const profile = cleanProfile(s.profile);
+    return Object.keys(profile).length === 0 ? null : profile;
+  }
+
+  markProfileSynced(): void {
+    const { profileUnsynced: _done, ...rest } = this.read();
+    this.write(rest);
+  }
+
+  /**
+   * Adds the person's marks to a waiting item. They are queued as a record of their own that names
+   * the item, with the use the policy gives marks for that provider.
+   */
+  annotateQueueItem(
+    id: string,
+    marks: Pick<AnnotationContent, "outcome" | "difficulty">,
+    nowMs: number,
+  ): boolean {
+    const item = this.queue.list().find((entry) => entry.id === id);
+    if (item === undefined) return false;
+    return this.queue.annotate(
+      id,
+      marks,
+      usageTagFor(DEFAULT_POLICY, item.record.provider, "annotation"),
+      new Date(nowMs),
+    );
   }
 
   private sentList(): Array<DonationSentEntry> {
@@ -279,7 +421,10 @@ export class DonationStore {
     const added: Array<DonationSentEntry> = [];
     for (const { id, recordId } of delivered) {
       const item = byId.get(id);
-      if (item === undefined || known.has(recordId)) continue;
+      // Marks go with the item they name: withdrawing that item removes them on the server too.
+      if (item === undefined || known.has(recordId) || item.record.recordType === "annotation") {
+        continue;
+      }
       known.add(recordId);
       added.push({
         ...summarizeRecord(item.record),
@@ -391,11 +536,36 @@ export class DonationStore {
     return true;
   }
 
-  /** Takes consent back: every thread goes off and everything still waiting is removed. */
-  revokeConsent(): void {
-    const { consentDataTypes: _scope, ...rest } = this.read();
-    this.write({ ...rest, consentVersion: null, consentedAt: null, threads: {} });
+  /**
+   * Takes consent back: every thread goes off, everything still waiting is removed, and the extra
+   * permissions and the profile go with it.
+   */
+  revokeConsent(withdrawalOwed = false): void {
+    const {
+      consentDataTypes: _scope,
+      options: _options,
+      optionsAgreedAt: _agreedAt,
+      profile,
+      ...rest
+    } = this.read();
+    this.write({
+      ...rest,
+      consentVersion: null,
+      consentedAt: null,
+      threads: {},
+      ...(profile === undefined ? {} : { profileUnsynced: true }),
+      ...(withdrawalOwed || rest.withdrawalOwed === true ? { withdrawalOwed: true } : {}),
+    });
     this.clearQueue();
+  }
+
+  withdrawalOwed(): boolean {
+    return this.read().withdrawalOwed === true;
+  }
+
+  markWithdrawalDone(): void {
+    const { withdrawalOwed: _done, ...rest } = this.read();
+    this.write(rest);
   }
 
   /** Returns false, and keeps the saved address, when `endpoint` is not one records may go to. */
@@ -425,7 +595,7 @@ export class DonationStore {
     const s = this.read();
     if (enabled) {
       if (s.consentVersion !== DONATION_CONSENT_VERSION) return false;
-      if (typeof s.threads[threadId] !== "string") s.threads[threadId] = NodeCrypto.randomUUID();
+      if (s.threads[threadId] === undefined) s.threads[threadId] = true;
       this.write(s);
       return true;
     }
@@ -502,13 +672,26 @@ export class DonationStore {
     const provider = policyProviderForDriver(input.driverKind);
     if (provider === null) return [];
     const state = this.read();
-    let sessionId = state.threads[input.threadId];
-    if (typeof sessionId !== "string") {
-      sessionId = NodeCrypto.randomUUID();
-      state.threads[input.threadId] = sessionId;
-      this.write(state);
-    }
     const now = new Date(input.nowMs);
+    const options = { ...DEFAULT_OPTIONS, ...state.options };
+    const stored = state.threads[input.threadId];
+    const previous = typeof stored === "object" ? stored : undefined;
+    // A long chain of one person's writing is easier to recognise, so the id does not live long.
+    const fresh =
+      previous === undefined ||
+      previous.linked >= LINK_MAX_TURNS ||
+      input.nowMs - Date.parse(previous.startedAt) >= LINK_MAX_AGE_MS;
+    const link: ThreadLink = {
+      id: fresh ? NodeCrypto.randomUUID() : previous.id,
+      startedAt: fresh ? now.toISOString() : previous.startedAt,
+      linked: fresh ? 0 : previous.linked,
+      turns: previous?.turns ?? 0,
+      ...(previous?.lastAt === undefined ? {} : { lastAt: previous.lastAt }),
+    };
+    const scopes: Array<ConsentScope> = [
+      ...(options.derive ? (["derive"] as const) : []),
+      ...(options.publicRelease ? (["public"] as const) : []),
+    ];
     const records = processUserInput(
       { text: input.text, spans: inputSpans(input.text, input.pastedRanges ?? []) },
       priorTexts(input.priorAssistantTexts),
@@ -516,17 +699,28 @@ export class DonationStore {
         provider,
         policy: DEFAULT_POLICY,
         consentVersion: DONATION_CONSENT_VERSION,
-        sessionId,
+        // With linking off every item gets an id of its own, so the server cannot join them.
+        sessionId: options.linkTurns ? link.id : NodeCrypto.randomUUID(),
         thresholds: DEFAULT_THRESHOLDS,
         now,
+        turn: link.turns + 1,
+        previousAt: link.lastAt === undefined ? undefined : new Date(link.lastAt),
+        scopes,
       },
     );
     const types = this.consentedDataTypes();
-    return records
-      .filter((record) => types.includes(record.recordType))
-      .map((record) =>
-        queueEntry(this.queue.enqueue(record, now, input.threadId, input.messageId)),
-      );
+    const kept = records.filter((record) => types.includes(record.recordType));
+    if (kept.length === 0) return [];
+    state.threads[input.threadId] = {
+      ...link,
+      linked: link.linked + 1,
+      turns: link.turns + 1,
+      lastAt: now.toISOString(),
+    };
+    this.write(state);
+    return kept.map((record) =>
+      queueEntry(this.queue.enqueue(record, now, input.threadId, input.messageId)),
+    );
   }
 }
 

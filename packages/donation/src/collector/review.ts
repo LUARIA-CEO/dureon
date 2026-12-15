@@ -3,11 +3,16 @@
 
 import { MAX_INPUT_CHARS } from "../pipeline/index.ts";
 import { removePii } from "../pipeline/pii.ts";
+import type { AnnotationContent } from "../types.ts";
 
 export interface ReviewBody {
   content?: string | undefined;
   editOp?: unknown;
   preference?: unknown;
+  /** 답변을 내보내도 되는 서비스의 답변이나 서버가 만든 파생 글. 사람이 쓴 칸과 따로 둔다 */
+  modelText?: string | undefined;
+  /** 목록에서 고른 값뿐이라 가릴 글이 없다 */
+  annotation?: AnnotationContent | undefined;
 }
 
 export type Review =
@@ -36,7 +41,7 @@ const textField = (value: unknown, key: string): string | undefined => {
 export function reviewBody(body: ReviewBody): Review {
   const newText = textField(body.editOp, "newText");
   const reason = textField(body.preference, "reason");
-  for (const text of [body.content, newText, reason]) {
+  for (const text of [body.content, newText, reason, body.modelText]) {
     if (text !== undefined && text.length > MAX_INPUT_CHARS) {
       return { ok: false, reason: "글이 너무 길다" };
     }
@@ -61,6 +66,12 @@ export function reviewBody(body: ReviewBody): Review {
   if (reason !== undefined) {
     const r = refine(reason);
     next.preference = { ...(body.preference as object), reason: r.text };
+    refined ||= r.refined;
+  }
+  if (body.modelText !== undefined) {
+    // 답변이 사용자가 넣은 개인정보를 되풀이할 수 있다. 가린 뒤 비어도 사람이 쓴 글은 남긴다.
+    const r = refine(body.modelText);
+    next.modelText = r.text;
     refined ||= r.refined;
   }
   return { ok: true, refined, body: next };

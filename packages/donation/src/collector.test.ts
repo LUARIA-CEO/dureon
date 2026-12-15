@@ -10,6 +10,8 @@ import * as NodeTest from "node:test";
 import { createGateway } from "./collector/gateway.ts";
 import { Store, validateRecord } from "./collector/store.ts";
 import { DEFAULT_THRESHOLDS, processUserInput } from "./pipeline/index.ts";
+import { emptyPiiInfo } from "./pipeline/pii.ts";
+import type { CollectionPolicy } from "./policy.ts";
 import { DEFAULT_POLICY } from "./policy.ts";
 import { OutboundQueue, QUEUE_KEEP_MS } from "./queue.ts";
 import { recordStatus, sendDue, withdraw } from "./sender.ts";
@@ -413,3 +415,494 @@ NodeTest.test("보관 기간이 지나도록 나가지 못한 항목은 보내�
     [later!.content],
   );
 });
+
+const OPEN_MODELS = [
+  { modelId: "open-model-1", digest: "1".repeat(64), termsId: "open-terms@1" },
+  { modelId: "open-model-2", digest: "2".repeat(64), termsId: "open-terms@2" },
+].map((model) => ({ ...model, provider: "local-open-model" }));
+const OPEN_POLICY: CollectionPolicy = { ...DEFAULT_POLICY, registeredModels: OPEN_MODELS };
+const ADMIN = { "x-admin-token": "admin-token-0123456789" };
+
+/** 답변을 내보내도 되는 서비스에서 보낸 레코드. 새 필드는 extra로 얹는다. */
+const record = (content: string, extra: Record<string, unknown> = {}) => ({
+  recordType: "instruction",
+  content,
+  provider: "local-open-model",
+  providerClass: "unrestricted",
+  usageTag: "train",
+  policyVersion: DEFAULT_POLICY.version,
+  consentVersion: "consent-test",
+  sessionId: "s",
+  inputSource: { typedChars: content.length, pastedChars: 0 },
+  similarityCheck: {
+    method: "char-3gram-containment",
+    thresholdId: DEFAULT_THRESHOLDS.id,
+    unitsChecked: 1,
+    unitsDropped: 0,
+  },
+  piiRemoved: emptyPiiInfo(),
+  createdAt: new Date(0).toISOString(),
+  ...extra,
+});
+const exchange = (content: string, modelText: string, model = OPEN_MODELS[0]!) =>
+  record(content, {
+    format: 2,
+    modelText,
+    modelId: model.modelId,
+    termsId: model.termsId,
+    recipients: "any",
+  });
+const contextOf = (turn: number, request = "write") => ({
+  rules: "context-v1",
+  turn,
+  gap: "first",
+  request,
+  length: "s",
+  script: "hangul",
+});
+const donorKey = (n: number) => `donor-${n}-0123456789abcdef`;
+const day = (n: number) => new Date(Date.UTC(2026, 10, n));
+const tempStore = (name: string) =>
+  new Store(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `donation-${name}-`)));
+const rowsOf = (path: string) =>
+  NodeFS.readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+async function serve(store: Store, clock: () => Date) {
+  const server = createGateway(store, {
+    policy: OPEN_POLICY,
+    adminToken: ADMIN["x-admin-token"],
+    now: clock,
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`;
+  const call = async (path: string, headers: Record<string, string> = {}, body?: unknown) => {
+    const res = await fetch(`${base}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  return { call, close: () => server.close() };
+}
+
+NodeTest.test(
+  "a model answer is stored only in the second format, from a registered model of a service that allows output",
+  () => {
+    const store = tempStore("format");
+    const answer = "kim@example.com 으로 보내면 됩니다.";
+    const second = exchange("안내문을 어디로 보내야 해?", answer);
+    const [leaked] = store.receive(
+      DONOR,
+      [record("로그인 화면을 고쳐줘", { modelText: answer })],
+      OPEN_POLICY,
+      day(1),
+    );
+    assert.equal(leaked!.accepted, false);
+    assert.match(leaked!.reason!, /제1 형식에 없는 필드: modelText/);
+
+    // 답변 제공이 불허인 서비스는 모델을 등록해 두어도 받지 않는다.
+    const closedModel = { ...OPEN_MODELS[0]!, modelId: "closed-model", provider: "openai" };
+    const closed = {
+      ...second,
+      provider: "openai",
+      providerClass: "restricted",
+      modelId: "closed-model",
+    };
+    const refused = [{ accepted: false, reason: "답변을 받을 수 없는 서비스" }];
+    assert.deepEqual(
+      store.receive(
+        DONOR,
+        [closed],
+        { ...OPEN_POLICY, registeredModels: [...OPEN_MODELS, closedModel] },
+        day(1),
+      ),
+      refused,
+    );
+    assert.deepEqual(store.receive(DONOR, [second], DEFAULT_POLICY, day(1)), refused);
+
+    const [stored] = store.receive(DONOR, [second], OPEN_POLICY, day(1));
+    assert.equal(stored!.review, "refined");
+    const kept = store.record(stored!.recordId!)!;
+    assert.deepEqual(
+      [kept.format, kept.modelId, kept.termsId, kept.recipients],
+      [2, "open-model-1", "open-terms@1", "any"],
+    );
+    assert.deepEqual(
+      [kept.body!.content, kept.body!.modelText],
+      ["안내문을 어디로 보내야 해?", "[이메일] 으로 보내면 됩니다."],
+    );
+  },
+);
+
+NodeTest.test(
+  "ending a terms id deletes the answers stored under it, recalls only the answer, and keeps the score",
+  async () => {
+    const store = tempStore("terms");
+    const [first, second] = store
+      .receive(
+        DONOR,
+        [
+          exchange("표 머리글을 굵게 하려면?", "th 태그에 font-weight를 주면 됩니다."),
+          exchange("목록 간격은 어떻게 줄여?", "gap 값을 줄이면 됩니다.", OPEN_MODELS[1]),
+        ],
+        OPEN_POLICY,
+        day(1),
+      )
+      .map((r) => r.recordId!);
+    const version = store.buildVersion("train", day(2));
+    const delivery = store.createDelivery(version.versionId, "연구기관 A", day(3));
+    const rows = rowsOf(delivery.dataPath);
+    assert.deepEqual(rows.map((row) => typeof row.modelText).sort(), ["string", "string"]);
+    const before = store.record(first!)!.score;
+
+    const { call, close } = await serve(store, () => day(4));
+    try {
+      const ended = await call("/v1/admin/terms", ADMIN, {
+        termsId: "open-terms@1",
+        keepDelivered: false,
+      });
+      assert.deepEqual(ended.body, { outputStopped: [first], removed: [] });
+      // 이미 넘긴 것을 계속 써도 되는 조건이면 회수 목록에는 싣지 않고 다음 버전에서만 뺀다.
+      await call("/v1/admin/terms", ADMIN, { termsId: "open-terms@2", keepDelivered: true });
+      const status = await call("/v1/status", { "x-donor-key": DONOR }, { recordIds: [first] });
+      assert.deepEqual(status.body.records, [
+        { recordId: first, state: "confirmed", versionId: version.versionId, outputStopped: true },
+      ]);
+    } finally {
+      close();
+    }
+    const kept = store.record(first!)!;
+    assert.deepEqual(
+      [kept.body!.content, kept.body!.modelText],
+      ["표 머리글을 굵게 하려면?", undefined],
+    );
+    assert.deepEqual([kept.format, kept.score, kept.scoreState], [1, before, "confirmed"]);
+    assert.equal(store.record(second!)!.body!.modelText, undefined);
+
+    const recalled = rows.find((row) => row.modelId === "open-model-1")!.id as string;
+    const recall = store.recall(delivery.deliveryId);
+    assert.deepEqual(
+      [recall.ids, recall.modelTextOnly, recall.reasons],
+      [[], [recalled], { [recalled]: "terms" }],
+    );
+    assert.equal(store.ledger().filter((e) => e.event === "terms_ended").length, 2);
+    assert.equal(store.verifyLedger(), true);
+
+    const next = store.buildVersion("train", day(5));
+    assert.deepEqual(next.recordIds, version.recordIds);
+    const again = store.createDelivery(next.versionId, "연구기관 A", day(6));
+    assert.equal(
+      rowsOf(again.dataPath).some((row) => "modelText" in row),
+      false,
+    );
+    assert.equal(
+      store.receive(
+        DONOR,
+        [exchange("여백은 어떻게 줘?", "padding을 씁니다.")],
+        OPEN_POLICY,
+        day(7),
+      )[0]!.accepted,
+      false,
+    );
+  },
+);
+
+NodeTest.test(
+  "withdrawing an input removes every record derived from it, following the lineage",
+  async () => {
+    const store = tempStore("derived");
+    const [a, b, c] = store
+      .receive(
+        DONOR,
+        [
+          record("회원가입 폼을 만들어줘", {
+            scopes: ["derive"],
+            sessionId: "sess-1",
+            context: contextOf(2),
+          }),
+          record("먼저 요구사항을 정리해줘", {
+            scopes: ["derive"],
+            sessionId: "sess-1",
+            context: contextOf(1),
+          }),
+          record("배포 절차를 알려줘"),
+        ],
+        OPEN_POLICY,
+        day(1),
+      )
+      .map((r) => r.recordId!);
+    assert.deepEqual(
+      store.utterances("sess-1").map((r) => r.recordId),
+      [b, a],
+    );
+    const lineage = { modelId: "open-model-1", termsId: "open-terms@1", promptVersion: "p1" };
+    const { call, close } = await serve(store, () => day(2));
+    let summary: string;
+    try {
+      const noConsent = await call("/v1/admin/derived", ADMIN, {
+        ...lineage,
+        inputs: [c],
+        kind: "summary",
+        text: "배포 절차를 묻는다.",
+      });
+      assert.equal(noConsent.status, 400);
+      const made = await call("/v1/admin/derived", ADMIN, {
+        ...lineage,
+        inputs: [b, a],
+        kind: "summary",
+        text: "요구사항을 정리한 뒤 회원가입 폼을 만든다.",
+      });
+      assert.equal(made.body.usageTag, "train");
+      summary = made.body.recordId as string;
+    } finally {
+      close();
+    }
+    const translated = store.addDerived(
+      {
+        ...lineage,
+        inputs: [summary],
+        kind: "translation",
+        text: "Sort out the requirements, then build the sign-up form.",
+      },
+      day(2),
+    ).recordId;
+    const rewritten = store.addDerived(
+      {
+        inputs: [b!],
+        kind: "rewrite",
+        text: "회원가입 폼의 요구사항을 정리해줘",
+        modelId: "open-model-2",
+        termsId: "open-terms@2",
+        promptVersion: "p1",
+      },
+      day(2),
+    ).recordId;
+    assert.equal(store.record(summary)!.score, 0);
+    assert.equal(store.summary(DONOR).records, 3);
+
+    const version = store.buildVersion("train", day(3));
+    assert.equal(version.recordIds.length, 6);
+    const delivery = store.createDelivery(version.versionId, "연구기관 A", day(4));
+    assert.deepEqual(
+      rowsOf(delivery.dataPath)
+        .filter((row) => row.derived === true)
+        .map((row) => row.kind)
+        .sort(),
+      ["rewrite", "summary", "translation"],
+    );
+
+    // 이용 조건이 끝나면 그 모델로 만든 파생만 빠지고 입력은 남는다.
+    assert.deepEqual(store.endTerms("open-terms@2", { keepDelivered: false }, day(5)).removed, [
+      rewritten,
+    ]);
+    assert.notEqual(store.record(b!)!.body, null);
+    assert.deepEqual(store.withdraw(DONOR, [a!], day(6)), [a]);
+    assert.equal(store.record(summary)!.body, null);
+    assert.equal(store.record(translated)!.body, null);
+    assert.deepEqual(Object.values(store.recall(delivery.deliveryId).reasons).sort(), [
+      "terms",
+      "withdrawn",
+      "withdrawn",
+      "withdrawn",
+    ]);
+    const next = store.buildVersion("train", day(7));
+    assert.deepEqual(next.recordIds, [b, c].sort());
+    assert.deepEqual(next.excluded.sort(), [a, summary, translated, rewritten].sort());
+    assert.equal(store.ledger().filter((e) => e.event === "derived_created").length, 3);
+    assert.equal(store.verifyLedger(), true);
+  },
+);
+
+NodeTest.test(
+  "a public version holds only records past the grace period, and anyone can look up its recall list",
+  async () => {
+    const store = tempStore("public");
+    const [old] = store.receive(
+      DONOR,
+      [record("달력 화면을 만들어줘", { scopes: ["public"] }), record("검색 창을 만들어줘")],
+      OPEN_POLICY,
+      day(1),
+    );
+    const [fresh] = store.receive(
+      DONOR,
+      [record("알림 설정을 만들어줘", { scopes: ["public"] })],
+      OPEN_POLICY,
+      day(21),
+    );
+    const { call, close } = await serve(store, () => day(32));
+    try {
+      const version = (await call("/v1/admin/versions", ADMIN, { purpose: "public" })).body;
+      assert.deepEqual(version.recordIds, [old!.recordId]);
+      assert.equal(version.expiresAt, day(32 + 180).toISOString());
+      assert.equal(version.recallPath, "/v1/public/recall/public-1");
+
+      const published = store.publish("public-1", day(32));
+      assert.equal(
+        published.dataPath.endsWith(NodePath.join("public", "public-1", "data.jsonl")),
+        true,
+      );
+      const [row] = rowsOf(published.dataPath);
+      assert.equal(row!.content, "달력 화면을 만들어줘");
+      const listed = (await call("/v1/versions")).body;
+      assert.equal(JSON.stringify(listed).includes(row!.id as string), false);
+
+      assert.deepEqual((await call("/v1/public/recall/public-1")).body, {
+        versionId: "public-1",
+        expiresAt: version.expiresAt,
+        superseded: false,
+        ids: [],
+      });
+      store.withdraw(DONOR, [old!.recordId!], day(33));
+      assert.deepEqual((await call("/v1/public/recall/public-1")).body.ids, [row!.id]);
+
+      const next = (await call("/v1/admin/versions", ADMIN, { purpose: "public", graceDays: 0 }))
+        .body;
+      assert.deepEqual(next.recordIds, [fresh!.recordId]);
+      assert.equal((await call("/v1/public/recall/public-1")).body.superseded, true);
+      assert.equal((await call("/v1/public/recall/public-2")).body.superseded, false);
+      assert.equal((await call("/v1/public/recall/public-9")).status, 404);
+    } finally {
+      close();
+    }
+  },
+);
+
+NodeTest.test(
+  "donor attributes are kept apart from records and generalized until five donors share them",
+  async () => {
+    const store = tempStore("profile");
+    const developer = { occupation: "developer", field: "software" };
+    const { call, close } = await serve(store, () => day(2));
+    try {
+      const mine = { "x-donor-key": donorKey(0) };
+      const profile = { ...developer, experience: "3to10y" };
+      assert.deepEqual((await call("/v1/profile", mine, { profile })).body, { saved: true });
+      assert.deepEqual((await call("/v1/me", mine)).body.profile, profile);
+      for (const bad of [{ occupation: "astronaut" }, { nickname: "kim" }]) {
+        assert.equal((await call("/v1/profile", mine, { profile: bad })).status, 400);
+      }
+      const other = { "x-donor-key": donorKey(7) };
+      await call("/v1/profile", other, { profile });
+      await call("/v1/profile", other, { profile: null });
+      assert.equal((await call("/v1/me", other)).body.profile, null);
+    } finally {
+      close();
+    }
+    for (const n of [1, 2]) store.setProfile(donorKey(n), { ...developer, experience: "3to10y" });
+    for (const n of [3, 4, 5]) {
+      store.setProfile(donorKey(n), { ...developer, experience: "over10y" });
+    }
+    store.setProfile(donorKey(6), { occupation: "legal", field: "law", experience: "under1y" });
+    for (let n = 0; n < 8; n++) {
+      store.receive(donorKey(n), [record(`${n + 1}번 화면을 고쳐줘`)], OPEN_POLICY, day(1));
+    }
+    const delivery = store.createDelivery(
+      store.buildVersion("train", day(2)).versionId,
+      "연구기관 A",
+      day(3),
+    );
+    const rows = rowsOf(delivery.dataPath);
+    // 경력까지 같은 사람은 셋씩이라 경력을 빼고, 혼자인 조합은 속성을 붙이지 않는다.
+    assert.deepEqual(
+      rows.flatMap((row) => (row.donor === undefined ? [] : [row.donor])),
+      Array.from({ length: 6 }, () => ({ ...developer, verified: "self" })),
+    );
+    assert.equal(rows.length, 8);
+    assert.equal(/legal|law|3to10y|over10y/.test(JSON.stringify(rows)), false);
+
+    const stateFile = NodeFS.readFileSync(NodePath.join(store.directory, "state.json"), "utf8");
+    assert.equal(stateFile.includes("developer"), false);
+    assert.equal(
+      NodeFS.readFileSync(NodePath.join(store.directory, "profiles.json"), "utf8").includes(
+        "developer",
+      ),
+      true,
+    );
+    store.withdraw(donorKey(0), "all", day(4));
+    assert.equal(store.profile(donorKey(0)), undefined);
+  },
+);
+
+NodeTest.test(
+  "context values outside the lists are refused, and an annotation rides along with the record it points to",
+  () => {
+    const store = tempStore("annotation");
+    const ref = "a1b2c3d4e5f60718";
+    const send = (donor: string, item: unknown) =>
+      store.receive(donor, [item], OPEN_POLICY, day(1))[0]!;
+    assert.match(
+      send(DONOR, record("표를 만들어줘", { context: contextOf(1, "secret") })).reason!,
+      /context\.request가 목록에 없는 값이다/,
+    );
+    assert.match(
+      send(DONOR, record("표를 만들어줘", { context: { ...contextOf(1), note: "메모" } })).reason!,
+      /context에 형식에 없는 필드: note/,
+    );
+    assert.equal(send(DONOR, record("표를 만들어줘", { context: contextOf(0) })).accepted, false);
+    const target = send(DONOR, record("정렬 버튼을 만들어줘", { ref, context: contextOf(1) }));
+    assert.equal(target.accepted, true);
+
+    const { content: _content, ...bare } = record("표시");
+    const mark = {
+      ...bare,
+      recordType: "annotation",
+      annotation: { target: ref, outcome: "solved", difficulty: "hard" },
+    };
+    assert.match(send(DONOR, { ...mark, content: "잘 됐다" }).reason!, /표시에 없는 필드: content/);
+    assert.equal(
+      send(DONOR, { ...mark, annotation: { target: ref, outcome: "great" } }).accepted,
+      false,
+    );
+    assert.deepEqual(send(donorKey(1), mark), {
+      accepted: false,
+      reason: "가리키는 레코드가 없다",
+    });
+    const marked = send(DONOR, mark);
+    assert.equal(store.record(marked.recordId!)!.annotates, target.recordId);
+    assert.equal(store.record(marked.recordId!)!.score, 0);
+
+    const version = store.buildVersion("train", day(2));
+    assert.deepEqual(version.recordIds, [target.recordId]);
+    const delivery = store.createDelivery(version.versionId, "연구기관 A", day(3));
+    assert.deepEqual(rowsOf(delivery.dataPath)[0]!.annotation, {
+      outcome: "solved",
+      difficulty: "hard",
+    });
+    assert.deepEqual(store.withdraw(DONOR, [target.recordId!], day(4)), [
+      target.recordId,
+      marked.recordId,
+    ]);
+    assert.equal(store.record(marked.recordId!)!.body, null);
+  },
+);
+
+NodeTest.test(
+  "usage statistics carry counts only and drop combinations with fewer than five donors",
+  async () => {
+    const store = tempStore("stats");
+    const send = (n: number, text: string, extra?: Record<string, unknown>) =>
+      store.receive(donorKey(n), [record(text, extra)], OPEN_POLICY, day(1));
+    for (let n = 0; n < 5; n++) send(n, `${n + 1}번 화면을 만들어줘`, { context: contextOf(1) });
+    send(0, "설정 화면도 만들어줘", { context: contextOf(2) });
+    for (let n = 0; n < 4; n++) {
+      send(n, `${n + 1}번 오류를 고쳐줘`, { context: contextOf(3, "fix") });
+    }
+    send(0, "맥락 없이 보낸 지시");
+    const { call, close } = await serve(store, () => day(2));
+    try {
+      assert.equal((await call("/v1/admin/stats")).status, 403);
+      const stats = await call("/v1/admin/stats", ADMIN);
+      assert.deepEqual(stats.body, [
+        { provider: "local-open-model", request: "write", month: "2026-11", records: 6, donors: 5 },
+      ]);
+    } finally {
+      close();
+    }
+    store.withdraw(donorKey(4), "all", day(3));
+    assert.deepEqual(store.usageStats(), []);
+  },
+);

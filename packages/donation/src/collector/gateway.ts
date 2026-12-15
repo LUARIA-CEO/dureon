@@ -11,7 +11,7 @@ import * as NodePath from "node:path";
 
 import type { CollectionPolicy } from "../policy.ts";
 import { DEFAULT_POLICY } from "../policy.ts";
-import type { Store } from "./store.ts";
+import type { DerivedInput, Store } from "./store.ts";
 
 const MAX_BODY = 1024 * 1024;
 const MAX_RECORDS_PER_REQUEST = 200;
@@ -108,6 +108,7 @@ const DONOR_ROUTES = new Set([
   "POST /v1/contributions",
   "POST /v1/withdraw",
   "POST /v1/status",
+  "POST /v1/profile",
   "GET /v1/me",
 ]);
 
@@ -160,6 +161,12 @@ export function createGateway(store: Store, opts: GatewayOptions = {}): NodeHttp
 
       if (route === "GET /v1/policy") return reply(res, 200, policy);
       if (route === "GET /v1/versions") return reply(res, 200, store.versions());
+      // 공개본은 받은 사람을 알 수 없으므로 회수 목록을 누구나 찾아볼 수 있게 둔다.
+      const publicRecall = /^GET \/v1\/public\/recall\/([\w-]{1,80})$/.exec(route);
+      if (publicRecall) {
+        const found = store.publicRecall(publicRecall[1]!);
+        return found ? reply(res, 200, found) : reply(res, 404, { error: "없는 공개용 버전" });
+      }
 
       if (DONOR_ROUTES.has(route)) {
         if (donorKey.length < 16 || donorKey.length > 200) {
@@ -203,7 +210,16 @@ export function createGateway(store: Store, opts: GatewayOptions = {}): NodeHttp
         }
         return reply(res, 200, { records: store.status(donorKey, ids) });
       }
-      if (route === "GET /v1/me") return reply(res, 200, store.summary(donorKey));
+      if (route === "POST /v1/profile") {
+        store.setProfile(donorKey, (await readJson(req)).profile);
+        return reply(res, 200, { saved: true });
+      }
+      if (route === "GET /v1/me") {
+        return reply(res, 200, {
+          ...store.summary(donorKey),
+          profile: store.profile(donorKey) ?? null,
+        });
+      }
 
       if (isAdmin) {
         const given = Buffer.from(String(req.headers["x-admin-token"] ?? ""));
@@ -216,9 +232,30 @@ export function createGateway(store: Store, opts: GatewayOptions = {}): NodeHttp
       }
       if (route === "POST /v1/admin/versions") {
         const body = await readJson(req);
-        const purpose = body.purpose === "eval" ? "eval" : "train";
-        return reply(res, 200, store.buildVersion(purpose, now()));
+        const purpose =
+          body.purpose === "eval" || body.purpose === "public" ? body.purpose : "train";
+        const graceDays =
+          typeof body.graceDays === "number" && body.graceDays >= 0 ? body.graceDays : undefined;
+        return reply(
+          res,
+          200,
+          store.buildVersion(purpose, now(), graceDays === undefined ? {} : { graceDays }),
+        );
       }
+      if (route === "POST /v1/admin/terms") {
+        const body = await readJson(req);
+        if (typeof body.termsId !== "string" || !body.termsId) {
+          return reply(res, 400, { error: "termsId가 없다" });
+        }
+        // 적지 않으면 이미 넘긴 것도 회수하는 쪽으로 본다.
+        const keepDelivered = body.keepDelivered === true;
+        return reply(res, 200, store.endTerms(body.termsId, { keepDelivered }, now()));
+      }
+      if (route === "POST /v1/admin/derived") {
+        const body = (await readJson(req)) as unknown as DerivedInput;
+        return reply(res, 200, store.addDerived(body, now()));
+      }
+      if (route === "GET /v1/admin/stats") return reply(res, 200, store.usageStats());
       if (route === "POST /v1/admin/policy") {
         policy = (await readJson(req)) as unknown as CollectionPolicy;
         return reply(res, 200, { changed: store.applyPolicy(policy, now()) });

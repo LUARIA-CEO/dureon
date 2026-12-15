@@ -6,7 +6,12 @@ const assert: typeof NodeAssert = NodeAssert;
 const test = NodeTest.test;
 import { isCorrectiveTurn } from "./pipeline/corrective.ts";
 import { align } from "./pipeline/diff.ts";
-import { DEFAULT_THRESHOLDS, MAX_INPUT_CHARS, processUserInput } from "./pipeline/index.ts";
+import {
+  DEFAULT_THRESHOLDS,
+  MAX_INPUT_CHARS,
+  processExchange,
+  processUserInput,
+} from "./pipeline/index.ts";
 import { removePii } from "./pipeline/pii.ts";
 import { detectSensitive } from "./pipeline/sensitive.ts";
 import { buildModelIndex, containment, filterBySimilarity } from "./pipeline/similarity.ts";
@@ -316,4 +321,71 @@ test("민감 주제: 건강·종교·정치·범죄 같은 내용은 표시하�
   ]) {
     assert.deepEqual(detectSensitive(src), [], src);
   }
+});
+
+test("맥락 기술 정보: 답변 없이 목록의 값만 붙고, 순번을 주지 않으면 붙지 않는다", () => {
+  assert.equal(processUserInput({ text: "이 함수 설명해줘" }, [], context)[0]?.context, undefined);
+  const at = (ms: number, turn: number, previousMs?: number) => ({
+    ...context,
+    now: new Date(ms),
+    turn,
+    previousAt: previousMs === undefined ? undefined : new Date(previousMs),
+  });
+  const [first] = processUserInput({ text: "이 함수 설명해줘" }, [], at(0, 1));
+  assert.deepEqual(first?.context, {
+    rules: "context-v1",
+    turn: 1,
+    gap: "first",
+    request: "explain",
+    length: "xs",
+    script: "hangul",
+  });
+  const [second] = processUserInput({ text: "아니, 930만 명이야" }, [ANSWER], at(30_000, 2, 0));
+  assert.deepEqual(
+    [second?.recordType, second?.context?.request, second?.context?.gap],
+    ["corrective_turn", "correct", "under1m"],
+  );
+  // 답변의 글은 맥락 기술 정보에 실리지 않는다.
+  assert.ok(!JSON.stringify(second?.context).includes("한강"));
+  assert.equal(processUserInput({ text: "ok" }, [ANSWER], at(0, 500))[0]?.context?.turn, 200);
+  assert.equal(first?.format, 1);
+  assert.equal(first?.termsId, DEFAULT_POLICY.terms?.openai);
+});
+
+test("제2 형식: 등록한 모델의 답변만, 답변 제공에 동의한 때에만 담는다", () => {
+  const digest = "ab".repeat(32);
+  const policy = {
+    ...DEFAULT_POLICY,
+    registeredModels: [
+      { modelId: "open-model-1", digest, provider: "local-open-model", termsId: "open-license@1" },
+    ],
+  };
+  const local = { ...context, provider: "local-open-model", policy };
+  const exchange = {
+    input: { text: "서울 인구가 몇 명인지 알려줘" },
+    answer: "서울의 인구는 약 930만 명입니다. 연락은 010-1234-5678로 주세요.",
+    modelDigest: digest,
+    outputConsent: true,
+    disallowedModelTexts: [],
+  };
+  const rec = processExchange(exchange, local);
+  assert.deepEqual(
+    [rec?.format, rec?.termsId, rec?.modelId, rec?.recipients, rec?.content],
+    [2, "open-license@1", "open-model-1", "any", "서울 인구가 몇 명인지 알려줘"],
+  );
+  // 답변에 되풀이된 개인정보도 가린다.
+  assert.ok(rec?.modelText?.includes("930만") && !rec.modelText.includes("010-1234-5678"));
+
+  // 동의가 없거나, 요약값이 다르거나, 답변 제공이 허용되지 않은 서비스면 만들지 않는다.
+  assert.equal(processExchange({ ...exchange, outputConsent: false }, local), null);
+  assert.equal(processExchange({ ...exchange, modelDigest: "cd".repeat(32) }, local), null);
+  assert.equal(processExchange(exchange, { ...context, policy }), null);
+  assert.equal(processExchange(exchange, { ...local, policy: DEFAULT_POLICY }), null);
+
+  // 답변을 내보내면 안 되는 서비스의 글이 이 답변을 거쳐 옮겨지지 않는다.
+  const relayed = processExchange(
+    { ...exchange, answer: `${ANSWER} 정리하면 그렇습니다.`, disallowedModelTexts: [ANSWER] },
+    local,
+  );
+  assert.ok(relayed?.modelText !== undefined && !relayed.modelText.includes("한강"));
 });

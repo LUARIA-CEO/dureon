@@ -1,9 +1,18 @@
 import * as Schema from "effect/Schema";
 import { ThreadId } from "./baseSchemas.ts";
 
-/** What one donated record carries. Model output is never part of it. */
+/**
+ * What one donated record carries. Model output is not part of it: answers leave the device only
+ * for a service whose terms were checked to allow it, and no such service is registered yet.
+ */
 export const DonationRecordSummary = Schema.Struct({
-  recordType: Schema.Literals(["instruction", "edit_op", "preference", "corrective_turn"]),
+  recordType: Schema.Literals([
+    "instruction",
+    "edit_op",
+    "preference",
+    "corrective_turn",
+    "annotation",
+  ]),
   usageTag: Schema.Literals(["train", "eval_only"]),
   summary: Schema.String,
 });
@@ -21,6 +30,34 @@ export const DonationSensitiveTopic = Schema.Literals([
 ]);
 export type DonationSensitiveTopic = typeof DonationSensitiveTopic.Type;
 
+/** How the person rated the outcome of the exchange an item came from. Picked from a list. */
+export const DonationOutcome = Schema.Literals(["solved", "partly", "unsolved"]);
+export type DonationOutcome = typeof DonationOutcome.Type;
+export const DonationDifficulty = Schema.Literals(["easy", "normal", "hard"]);
+export type DonationDifficulty = typeof DonationDifficulty.Type;
+
+/**
+ * Sent with an item in place of the answer it reacts to: where the item sat in the conversation.
+ * Every value comes from a fixed list and is worked out without reading any answer.
+ */
+export const DonationContext = Schema.Struct({
+  turn: Schema.Number,
+  gap: Schema.Literals(["first", "under1m", "under10m", "under1h", "over1h"]),
+  request: Schema.Literals([
+    "explain",
+    "write",
+    "fix",
+    "confirm",
+    "correct",
+    "approve",
+    "reject",
+    "other",
+  ]),
+  length: Schema.Literals(["xs", "s", "m", "l", "xl"]),
+  script: Schema.Literals(["hangul", "latin", "mixed", "other"]),
+});
+export type DonationContext = typeof DonationContext.Type;
+
 /**
  * A record waiting on this device. It is sent without being asked once `heldUntil` has passed, and
  * can be removed until then.
@@ -35,6 +72,10 @@ export const DonationQueueEntry = Schema.Struct({
   /** Never leaves the device. A flagged item is not sent until `approved`. */
   sensitive: Schema.Array(DonationSensitiveTopic),
   approved: Schema.Boolean,
+  context: Schema.optionalKey(DonationContext),
+  /** Marks the person added to this item. They go out as a record of their own that names it. */
+  outcome: Schema.optionalKey(DonationOutcome),
+  difficulty: Schema.optionalKey(DonationDifficulty),
 });
 export type DonationQueueEntry = typeof DonationQueueEntry.Type;
 
@@ -52,6 +93,54 @@ export const DonationSentEntry = Schema.Struct({
   /** The dataset version the record first became part of. */
   versionId: Schema.optionalKey(Schema.String),
 });
+
+/** What the person chose to say about themselves. Optional, self-declared, picked from lists. */
+export const DonationProfile = Schema.Struct({
+  occupation: Schema.optionalKey(
+    Schema.Literals([
+      "developer",
+      "designer",
+      "planner",
+      "researcher",
+      "educator",
+      "student",
+      "office",
+      "medical",
+      "legal",
+      "creator",
+      "other",
+    ]),
+  ),
+  field: Schema.optionalKey(
+    Schema.Literals([
+      "software",
+      "data",
+      "science",
+      "engineering",
+      "business",
+      "finance",
+      "health",
+      "law",
+      "education",
+      "arts",
+      "public",
+      "other",
+    ]),
+  ),
+  experience: Schema.optionalKey(Schema.Literals(["under1y", "1to3y", "3to10y", "over10y"])),
+});
+export type DonationProfile = typeof DonationProfile.Type;
+
+/** Choices beyond the consent itself. Each can be changed at any time. */
+export const DonationOptions = Schema.Struct({
+  /** Items of one thread carry the same random id, so their order can be put back together. */
+  linkTurns: Schema.Boolean,
+  /** The server may make summaries, rewrites or translations from the person's items. */
+  derive: Schema.Boolean,
+  /** Items may go into a dataset published to anyone. */
+  publicRelease: Schema.Boolean,
+});
+export type DonationOptions = typeof DonationOptions.Type;
 export type DonationSentEntry = typeof DonationSentEntry.Type;
 
 export const DonationState = Schema.Struct({
@@ -66,6 +155,8 @@ export const DonationState = Schema.Struct({
   endpoint: Schema.NullOr(Schema.String),
   /** Threads working in these folders are never donated. */
   excludedFolders: Schema.Array(Schema.String),
+  options: DonationOptions,
+  profile: DonationProfile,
 });
 export type DonationState = typeof DonationState.Type;
 
@@ -110,6 +201,16 @@ export const DonationCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("queue.remove"), id: Schema.String }),
   /** Lets an item flagged as possibly sensitive be sent. */
   Schema.Struct({ type: Schema.Literal("queue.approve"), id: Schema.String }),
+  /** Sets the marks on a waiting item; leaving both out removes them. */
+  Schema.Struct({
+    type: Schema.Literal("queue.annotate"),
+    id: Schema.String,
+    outcome: Schema.optionalKey(DonationOutcome),
+    difficulty: Schema.optionalKey(DonationDifficulty),
+  }),
+  Schema.Struct({ type: Schema.Literal("options.set"), options: DonationOptions }),
+  /** Replaces what the person says about themselves; an empty profile removes it everywhere. */
+  Schema.Struct({ type: Schema.Literal("profile.set"), profile: DonationProfile }),
   /** Replaces the excluded folders; threads in them are turned off and their items removed. */
   Schema.Struct({ type: Schema.Literal("folders.set"), folders: Schema.Array(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("endpoint.set"), endpoint: Schema.NullOr(Schema.String) }),

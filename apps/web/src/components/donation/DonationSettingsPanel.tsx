@@ -6,12 +6,14 @@ import {
 import type {
   DonationCommand,
   DonationFailure,
+  DonationOptions,
+  DonationQueueEntry,
   DonationSendReport,
   DonationSentEntry,
   DonationWithdrawReport,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, type Msg } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -25,16 +27,68 @@ import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import {
+  DONATION_DIFFICULTY_LABELS,
+  DONATION_EXPERIENCE_LABELS,
+  DONATION_FIELD_LABELS,
+  DONATION_GAP_LABELS,
+  DONATION_LENGTH_LABELS,
+  DONATION_OCCUPATION_LABELS,
+  DONATION_OUTCOME_LABELS,
   DONATION_RECORD_TYPE_LABELS,
+  DONATION_REQUEST_LABELS,
+  DONATION_SCRIPT_LABELS,
   DONATION_SENSITIVE_LABELS,
   DONATION_USAGE_LABELS,
   donationProviderName,
   isDonationItemDue,
 } from "./donationLabels";
+
+const NOT_PICKED = "";
+
+/** A list to pick one value from, with a first entry that picks nothing. */
+function PickOne<Value extends string>({
+  label,
+  none,
+  value,
+  labels,
+  disabled,
+  onPick,
+}: {
+  readonly label: string;
+  readonly none: string;
+  readonly value: Value | undefined;
+  readonly labels: Readonly<Record<Value, string | Msg>>;
+  readonly disabled: boolean;
+  readonly onPick: (value: Value | undefined) => void;
+}) {
+  const m = useMessages();
+  const values = Object.keys(labels) as Array<Value>;
+  return (
+    <Select
+      value={value ?? NOT_PICKED}
+      disabled={disabled}
+      onValueChange={(next) => onPick(values.find((candidate) => candidate === next))}
+    >
+      <SelectTrigger size="sm" className="w-full min-w-0" aria-label={label}>
+        <SelectValue>{value === undefined ? none : m(labels[value])}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        <SelectItem value={NOT_PICKED}>{none}</SelectItem>
+        {values.map((candidate) => (
+          <SelectItem key={candidate} value={candidate}>
+            {m(labels[candidate])}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
 
 function DonationEnvironmentSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
@@ -137,10 +191,12 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
       : gt`${{ reason: withdrawReport.failure === undefined ? "" : failureText(withdrawReport.failure) }} Nothing was withdrawn from the server. ${{ cleared: withdrawReport.queueCleared }} waiting items were removed from this device.`;
   const revokeConsent = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Take back your consent? Donation turns off for every thread and everything waiting on this device is removed.`,
+      gt`Take back your consent? Donation turns off for every thread, everything waiting on this device is removed, and the collection server is asked to delete everything sent from this device. This cannot be undone.`,
       { variant: "destructive" },
     );
-    if (confirmed) await run({ type: "consent.revoke" });
+    if (!confirmed) return;
+    const result = await run({ type: "consent.revoke" });
+    if (result !== null) setWithdrawal(result.withdrawReport ?? null);
   };
   const sentStatusText = (entry: DonationSentEntry) => {
     switch (entry.status) {
@@ -157,6 +213,19 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
       case undefined:
         return "";
     }
+  };
+  const contextText = (context: NonNullable<DonationQueueEntry["context"]>) =>
+    [
+      gt({
+        context: "which message of the thread a donated item is, counted since donation was on",
+      })`message ${{ turn: context.turn }}`,
+      m(DONATION_GAP_LABELS[context.gap]),
+      m(DONATION_REQUEST_LABELS[context.request]),
+      m(DONATION_LENGTH_LABELS[context.length]),
+      m(DONATION_SCRIPT_LABELS[context.script]),
+    ].join(" · ");
+  const setOption = (change: Partial<DonationOptions>) => {
+    if (state !== null) void run({ type: "options.set", options: { ...state.options, ...change } });
   };
   const send = async () => {
     const sent = await run({ type: "queue.send" });
@@ -276,6 +345,53 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                     <span className="line-clamp-4 wrap-anywhere whitespace-pre-wrap" dir="auto">
                       {entry.summary}
                     </span>
+                    {entry.context === undefined ? null : (
+                      <span className="mt-1 block text-muted-foreground text-xs">
+                        <T>Sent with it:</T> {contextText(entry.context)}
+                      </span>
+                    )}
+                    <span className="mt-1.5 flex flex-wrap gap-1.5">
+                      <span className="w-36">
+                        <PickOne
+                          label={gt`How it turned out: ${{ content: entry.summary.slice(0, 60) }}`}
+                          none={gt({
+                            context: "no outcome picked for a donated item",
+                          })`Outcome: not marked`}
+                          value={entry.outcome}
+                          labels={DONATION_OUTCOME_LABELS}
+                          disabled={!allowed || pending}
+                          onPick={(outcome) =>
+                            void run({
+                              type: "queue.annotate",
+                              id: entry.id,
+                              ...(outcome === undefined ? {} : { outcome }),
+                              ...(entry.difficulty === undefined
+                                ? {}
+                                : { difficulty: entry.difficulty }),
+                            })
+                          }
+                        />
+                      </span>
+                      <span className="w-36">
+                        <PickOne
+                          label={gt`How hard it was: ${{ content: entry.summary.slice(0, 60) }}`}
+                          none={gt({
+                            context: "no difficulty picked for a donated item",
+                          })`Difficulty: not marked`}
+                          value={entry.difficulty}
+                          labels={DONATION_DIFFICULTY_LABELS}
+                          disabled={!allowed || pending}
+                          onPick={(difficulty) =>
+                            void run({
+                              type: "queue.annotate",
+                              id: entry.id,
+                              ...(entry.outcome === undefined ? {} : { outcome: entry.outcome }),
+                              ...(difficulty === undefined ? {} : { difficulty }),
+                            })
+                          }
+                        />
+                      </span>
+                    </span>
                   </TableCell>
                   <TableCell>{donationProviderName(entry.provider)}</TableCell>
                   <TableCell>
@@ -392,7 +508,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
           description={
             endpointRefused
               ? gt`That address was not saved. It must start with https://.`
-              : gt`Where donated items are sent. Nothing is sent while this is empty.`
+              : gt`Where donated items are sent. Nothing is sent while this is empty. Enter only an address announced on the operator's own site: whoever runs that address receives your items.`
           }
           control={
             <div className="flex w-full items-center gap-2 sm:w-96">
@@ -462,6 +578,112 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
           }
         />
       </SettingsSection>
+      <SettingsSection
+        id="donation-extras"
+        title={gt`Give more (optional)`}
+        description={
+          <T>
+            Everything here is up to you and can be changed at any time. A change applies to what
+            you write from then on.
+          </T>
+        }
+      >
+        <SettingsRow
+          title={gt`AI answers`}
+          description={gt`Not sent. An answer may only be sent for an AI whose terms allow it, such as an open model running on your own computer, and you would be asked first. No such AI is registered yet.`}
+          control={
+            <Badge variant="outline" size="sm">
+              <T context="state of a setting: AI answers are not sent">Off</T>
+            </Badge>
+          }
+        />
+        <SettingsRow
+          title={gt`Keep a thread's messages in order`}
+          description={gt`Messages from one thread carry the same random ID so their order can be put back together. The ID is not the thread's and is replaced after 20 messages or a day. Turn this off and every message stands alone.`}
+          control={
+            <Switch
+              checked={state.options.linkTurns}
+              disabled={!allowed || pending || !state.consented}
+              onCheckedChange={(checked) => setOption({ linkTurns: Boolean(checked) })}
+              aria-label={gt`Keep a thread's messages in order`}
+            />
+          }
+        />
+        <SettingsRow
+          title={gt`Let new data be made from my items`}
+          description={gt`The operator may have an AI write summaries, rewrites or translations of your items and add them to the dataset. If you withdraw an item, what was made from it is removed too.`}
+          control={
+            <Switch
+              checked={state.options.derive}
+              disabled={!allowed || pending || !state.consented}
+              onCheckedChange={(checked) => setOption({ derive: Boolean(checked) })}
+              aria-label={gt`Let new data be made from my items`}
+            />
+          }
+        />
+        <SettingsRow
+          title={gt`Allow a public dataset`}
+          description={gt`Your items may go into a dataset anyone can download, no sooner than 30 days after you send them. Once published, a withdrawn item is taken out of the next edition and put on a removal list, but copies already downloaded cannot be taken back.`}
+          control={
+            <Switch
+              checked={state.options.publicRelease}
+              disabled={!allowed || pending || !state.consented}
+              onCheckedChange={(checked) => setOption({ publicRelease: Boolean(checked) })}
+              aria-label={gt`Allow a public dataset`}
+            />
+          }
+        />
+        <SettingsRow
+          title={gt`About me`}
+          description={gt`Tell who wrote the items, in broad terms only. It is kept apart from your items, is your own word, and is widened or left out when few donors share it. Pick "Not given" to remove it.`}
+          control={
+            <div className="flex w-full flex-col gap-2 sm:w-56">
+              <PickOne
+                label={gt`Occupation`}
+                none={gt({ context: "no occupation picked" })`Occupation: not given`}
+                value={state.profile.occupation}
+                labels={DONATION_OCCUPATION_LABELS}
+                disabled={!allowed || pending || !state.consented}
+                onPick={(occupation) => {
+                  const { occupation: _previous, ...rest } = state.profile;
+                  void run({
+                    type: "profile.set",
+                    profile: occupation === undefined ? rest : { ...rest, occupation },
+                  });
+                }}
+              />
+              <PickOne
+                label={gt`Field`}
+                none={gt({ context: "no field of work picked" })`Field: not given`}
+                value={state.profile.field}
+                labels={DONATION_FIELD_LABELS}
+                disabled={!allowed || pending || !state.consented}
+                onPick={(field) => {
+                  const { field: _previous, ...rest } = state.profile;
+                  void run({
+                    type: "profile.set",
+                    profile: field === undefined ? rest : { ...rest, field },
+                  });
+                }}
+              />
+              <PickOne
+                label={gt`Experience`}
+                none={gt({ context: "no years of experience picked" })`Experience: not given`}
+                value={state.profile.experience}
+                labels={DONATION_EXPERIENCE_LABELS}
+                disabled={!allowed || pending || !state.consented}
+                onPick={(experience) => {
+                  const { experience: _previous, ...rest } = state.profile;
+                  void run({
+                    type: "profile.set",
+                    profile: experience === undefined ? rest : { ...rest, experience },
+                  });
+                }}
+              />
+            </div>
+          }
+        />
+      </SettingsSection>
       <SettingsSection id="donation-folders" title={gt`Folders never donated`}>
         <SettingsRow
           title={gt`Excluded folders`}
@@ -502,7 +724,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
               ? gt`You have not agreed to donate`
               : gt`You agreed on ${{ date: formatDateTimeTimestamp(state.consentedAt, timestampFormat) }}`
           }
-          description={gt`Taking consent back turns donation off for every thread and removes everything waiting on this device. What was already sent stays on the server until you withdraw it.`}
+          description={gt`Taking consent back turns donation off for every thread, removes everything waiting on this device, and asks the collection server to delete what you sent. If the server cannot be reached, it is asked again on its own before anything else is sent.`}
           control={
             <Button
               variant="destructive-outline"
@@ -526,9 +748,10 @@ export function DonationSettingsPanel() {
       <p className="px-3 text-muted-foreground text-sm sm:px-4">
         <T>
           Donation is off until you turn it on for a thread, from that thread&apos;s header. A
-          thread with donation on collects only text you typed yourself; AI answers and pasted text
-          are never sent. Each item is checked on this device and sent on its own about 10 minutes
-          after you write it, and the collection server checks it once more before keeping it.
+          thread with donation on collects only text you typed yourself; AI answers are never sent
+          and pasted text is left out. Each item is checked on this device and sent on its own about
+          10 minutes after you write it, and the collection server checks it once more before
+          keeping it.
         </T>
       </p>
       {environment ? (

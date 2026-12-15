@@ -8,6 +8,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "~/state/query";
+import { PRIVACY_POLICY_URL, TERMS_URL } from "~/legalLinks";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Badge } from "../ui/badge";
@@ -212,8 +213,9 @@ export function DonationConsentDialog({
               <ul className="list-disc space-y-1 ps-5 text-muted-foreground text-sm">
                 <li>
                   <T>
-                    Only what you type into the message box is collected. AI answers, pasted text,
-                    attachments and earlier messages are never sent.
+                    Only what you type into the message box is collected. AI answers, attachments
+                    and earlier messages are never sent. Pasted text is left out, except that a
+                    paste shorter than six characters cannot be told apart from typing.
                   </T>
                 </li>
                 <li>
@@ -222,7 +224,8 @@ export function DonationConsentDialog({
                     numbers, links, passwords and keys are masked on this device, and the collection
                     server masks them once more when an item arrives. Names are masked when a title
                     or label comes with them, and companies when a legal form does. Other names can
-                    stay, so do not donate conversations about other people.
+                    stay, so do not donate conversations about other people. A masked item is still
+                    handled as personal information.
                   </T>
                 </li>
                 <li>
@@ -236,9 +239,18 @@ export function DonationConsentDialog({
                   <T>
                     Each item also carries the AI provider&apos;s name, the time, how many
                     characters were typed and pasted, how many things were masked or left out, and a
-                    random ID for this thread. A random key for this device goes with each sending
-                    so that you can withdraw later. Your account, the thread&apos;s title and file
-                    names are not sent.
+                    random ID for this thread that is replaced after 20 messages or a day. A random
+                    key for this device goes with each sending so that you can withdraw later. Your
+                    account, the thread&apos;s title and file names are not sent.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Because the AI&apos;s answer is not sent, each item also says where it sat in
+                    the conversation: which message it was, how long after the one before, what kind
+                    of request it is, how long it is and whether it is in Korean or English. These
+                    are picked from fixed lists by looking only at what you wrote. You can also mark
+                    how an item turned out and how hard it was; a mark is sent with it.
                   </T>
                 </li>
                 <li>
@@ -246,7 +258,14 @@ export function DonationConsentDialog({
                     Items marked Training are used to train and evaluate Korean language models.
                     Items marked Evaluation are used for evaluation only. The operator provides them
                     to companies and research institutes building such models, and may be paid for
-                    it. Donors are not paid.
+                    it. Donors are not paid, and this is not a donation for tax purposes, so no
+                    receipt is given.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    Who receives the items is not decided yet. Nothing is provided to anyone until
+                    this screen names who receives it and you agree again.
                   </T>
                 </li>
                 <li>
@@ -263,6 +282,36 @@ export function DonationConsentDialog({
                     has waiting. After that you can ask to have it deleted in Settings → Data
                     donation.
                   </T>
+                </li>
+                <li>
+                  <T>
+                    Making new data from your items, putting them in a public dataset and telling
+                    your occupation are separate choices in Settings → Data donation. All are off
+                    until you turn them on.
+                  </T>
+                </li>
+                <li>
+                  <T>
+                    You do not have to agree. Without donation the app works the same, and you can
+                    take your consent back at any time.
+                  </T>{" "}
+                  <a
+                    className="underline underline-offset-2"
+                    href={PRIVACY_POLICY_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    <T>Privacy policy</T>
+                  </a>
+                  {" · "}
+                  <a
+                    className="underline underline-offset-2"
+                    href={TERMS_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    <T>Terms of use</T>
+                  </a>
                 </li>
               </ul>
             </>
@@ -299,8 +348,9 @@ export function DonationConsentDialog({
                 </span>
                 <span>
                   <T>
-                    I am 14 or older, and I will donate only what I am free to share. I will turn
-                    donation off for work secrets and other people&apos;s private matters.
+                    I am 14 or older and live in Korea, where I am using this now. I will donate
+                    only what I am free to share, and will turn donation off for work secrets and
+                    other people&apos;s private matters.
                   </T>
                 </span>
               </label>

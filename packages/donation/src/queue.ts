@@ -8,7 +8,7 @@
 import * as NodeCrypto from "node:crypto";
 import { readJsonFile, writeJsonFile } from "./jsonFile.ts";
 import { sensitiveTopicsOf } from "./pipeline/sensitive.ts";
-import type { OutboundRecord, QueueItem } from "./types.ts";
+import type { AnnotationContent, OutboundRecord, QueueItem } from "./types.ts";
 
 export const DEFAULT_HOLD_MS = 10 * 60 * 1000;
 /** 대기 항목을 이 컴퓨터에 두는 가장 긴 기간. 그때까지 나가지 못한 항목은 보내지 않고 지운다. */
@@ -42,6 +42,8 @@ export class OutboundQueue {
     messageId?: string,
   ): QueueItem {
     const sensitive = sensitiveTopicsOf(record);
+    // 표시(annotation)가 이 값으로 레코드를 가리킨다. 대화나 계정에서 나온 값이 아니다.
+    record.ref ??= NodeCrypto.randomBytes(12).toString("hex");
     const item: QueueItem = {
       id: NodeCrypto.randomUUID(),
       heldUntil: new Date(now.getTime() + this.holdMs).toISOString(),
@@ -66,12 +68,62 @@ export class OutboundQueue {
     return this.removeWhere((it) => it.id === id) > 0;
   }
 
-  /** 조건에 맞는 항목을 모두 지우고 지운 수를 돌려준다. */
+  /** 조건에 맞는 항목을 모두 지우고 지운 수를 돌려준다. 지운 항목에 붙인 표시도 함께 지운다. */
   removeWhere(match: (item: QueueItem) => boolean): number {
     const items = this.read();
-    const next = items.filter((it) => !match(it));
+    const gone = new Set(items.filter(match).flatMap((it) => it.record.ref ?? []));
+    const next = items.filter((it) => !match(it) && !gone.has(it.record.annotation?.target ?? ""));
     if (next.length !== items.length) this.write(next);
     return items.length - next.length;
+  }
+
+  /**
+   * 대기 중인 항목에 기부자의 표시를 붙인다. 표시는 그 항목을 가리키는 별도의 레코드로 같은 대기
+   * 시간을 두고 나간다. 같은 항목에 다시 붙이면 앞의 표시를 바꾸고, 빈 표시는 지운다.
+   */
+  annotate(
+    id: string,
+    marks: Pick<AnnotationContent, "outcome" | "difficulty">,
+    usageTag: "train" | "eval_only" | "excluded",
+    now: Date = new Date(),
+  ): boolean {
+    const items = this.read();
+    const target = items.find((it) => it.id === id);
+    const ref = target?.record.ref;
+    if (target === undefined || ref === undefined || target.record.recordType === "annotation") {
+      return false;
+    }
+    const rest = items.filter((it) => it.record.annotation?.target !== ref);
+    const empty = marks.outcome === undefined && marks.difficulty === undefined;
+    if (!empty && usageTag !== "excluded") {
+      const {
+        content: _c,
+        editOp: _e,
+        preference: _p,
+        context: _x,
+        ref: _r,
+        ...base
+      } = target.record;
+      rest.push({
+        id: NodeCrypto.randomUUID(),
+        heldUntil: new Date(
+          Math.max(new Date(target.heldUntil).getTime(), now.getTime()),
+        ).toISOString(),
+        ...(target.threadId === undefined ? {} : { threadId: target.threadId }),
+        ...(target.messageId === undefined ? {} : { messageId: target.messageId }),
+        record: {
+          ...base,
+          recordType: "annotation",
+          usageTag,
+          ref: NodeCrypto.randomBytes(12).toString("hex"),
+          annotation: { target: ref, ...marks },
+          inputSource: { typedChars: 0, pastedChars: 0 },
+          createdAt: now.toISOString(),
+        },
+      });
+    }
+    this.write(rest);
+    return true;
   }
 
   /** 민감할 수 있는 항목을 보내도 된다고 표시한다. 표시했으면 true. */
@@ -95,12 +147,28 @@ export class OutboundQueue {
     );
   }
 
-  /** 대기 시간이 지나 전송 대상이 된 항목. 허락받지 않은 민감 항목은 빠진다. */
+  /** 서버가 답한 항목을 지운다. 아직 나가지 않은 표시는 가리키는 항목이 나간 뒤에도 남긴다. */
+  removeAnswered(ids: ReadonlySet<string>): void {
+    const items = this.read();
+    const next = items.filter((it) => !ids.has(it.id));
+    if (next.length !== items.length) this.write(next);
+  }
+
+  /**
+   * 대기 시간이 지나 전송 대상이 된 항목. 허락받지 않은 민감 항목은 빠진다. 표시는 가리키는 항목이
+   * 아직 이 기기에서 기다리는 동안에는 먼저 나가지 않는다.
+   */
   due(now: Date = new Date()): QueueItem[] {
-    return this.read().filter(
+    const items = this.read();
+    const ready = items.filter(
       (it) =>
         new Date(it.heldUntil).getTime() <= now.getTime() &&
         (it.sensitive === undefined || it.sensitive.length === 0 || it.approved === true),
     );
+    const readyIds = new Set(ready.map((it) => it.id));
+    const waiting = new Set(
+      items.filter((it) => !readyIds.has(it.id)).flatMap((it) => it.record.ref ?? []),
+    );
+    return ready.filter((it) => !waiting.has(it.record.annotation?.target ?? ""));
   }
 }

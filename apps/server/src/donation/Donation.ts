@@ -3,6 +3,7 @@
 
 import {
   recordStatus,
+  saveProfile,
   SendError,
   sendDue,
   withdraw,
@@ -188,11 +189,60 @@ const dropUnsendable = Effect.fn("Donation.dropUnsendable")(function* (donation:
  * Sends queue items whose hold time has passed. The collection server checks each one again and
  * answers what it kept. Requires a configured collection endpoint.
  */
+/**
+ * Tells the collection server what the person now says about themselves, or to delete it. A failed
+ * attempt is tried again with the next sending.
+ */
+const syncProfile = Effect.fn("Donation.syncProfile")(function* (donation: DonationStore) {
+  const endpoint = donation.endpoint();
+  const profile = donation.unsyncedProfile();
+  if (endpoint === null || profile === undefined) return;
+  const synced = yield* Effect.promise(() =>
+    Promise.resolve()
+      .then(() => saveProfile(endpoint, donation.donorKey(endpoint), profile))
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
+  if (synced) donation.markProfileSynced();
+});
+
+/**
+ * Finishes a withdrawal of consent the collection server could not be told about at the time.
+ * Returns why it is still owed, if it is.
+ */
+const settleOwedWithdrawal = Effect.fn("Donation.settleOwedWithdrawal")(function* (
+  donation: DonationStore,
+) {
+  if (!donation.withdrawalOwed()) return undefined;
+  const endpoint = donation.endpoint();
+  if (endpoint === null) return { code: "endpoint-missing" as const };
+  const failure = yield* Effect.promise(() =>
+    Promise.resolve()
+      .then(() => withdraw(endpoint, donation.donorKey(endpoint)))
+      .then(
+        () => undefined,
+        (error: unknown) => wireFailure(sendFailureOf(error)),
+      ),
+  );
+  if (failure !== undefined) return failure;
+  donation.forgetSent("all");
+  donation.markWithdrawalDone();
+  return undefined;
+});
+
 const sendQueued = Effect.fn("Donation.sendQueued")(function* () {
   const donation = yield* store();
   const droppedCount = yield* dropUnsendable(donation);
-  const endpoint = donation.endpoint();
   const base = { sent: 0, duplicates: 0, rejectedCount: 0, rejectedReasons: [], droppedCount };
+  // Deleting what an earlier consent sent comes first, or it would take the new items with it.
+  const owed = yield* settleOwedWithdrawal(donation);
+  if (owed !== undefined) {
+    return { ...donation.state(), sendReport: { ...base, failure: owed } };
+  }
+  yield* syncProfile(donation);
+  const endpoint = donation.endpoint();
   if (endpoint === null) {
     return {
       ...donation.state(),
@@ -285,8 +335,12 @@ const sendAutomatically = Effect.fn("Donation.sendAutomatically")(function* () {
   const donation = yield* store();
   const now = DateTime.toDateUtc(yield* DateTime.now);
   donation.queue.expire(now);
-  if (donation.endpoint() === null || donation.queue.due(now).length === 0) return;
-  if (!donation.state().consented) return;
+  if (donation.endpoint() === null) return;
+  if (donation.queue.due(now).length === 0 || !donation.state().consented) {
+    // Taking consent or the profile back must reach the server even when nothing else goes out.
+    if ((yield* settleOwedWithdrawal(donation)) === undefined) yield* syncProfile(donation);
+    return;
+  }
   yield* sendQueued();
 });
 
@@ -355,9 +409,16 @@ export const runCommand = Effect.fn("Donation.runCommand")(function* (
       return donation.acceptConsent(command.version, yield* nowMs)
         ? donation.state()
         : { ...donation.state(), refused: "consent-outdated" as const };
-    case "consent.revoke":
-      donation.revokeConsent();
-      return donation.state();
+    case "consent.revoke": {
+      // Taking consent back also asks for what was sent to be deleted. If the collection server
+      // cannot be reached now, the request is owed and made again before anything else is sent.
+      const hadSent = donation.state().sent.length > 0;
+      const withdrawn = yield* withdrawSent(undefined);
+      const report = withdrawn.withdrawReport;
+      const serverMissing = "failure" in report && report.failure.code === "endpoint-missing";
+      donation.revokeConsent(!report.confirmed && (hadSent || !serverMissing));
+      return { ...donation.state(), withdrawReport: report };
+    }
     case "thread.set":
       return yield* setThreadEnabled(command);
     case "queue.remove":
@@ -365,6 +426,28 @@ export const runCommand = Effect.fn("Donation.runCommand")(function* (
       return donation.state();
     case "queue.approve":
       donation.approveQueueItem(command.id);
+      return donation.state();
+    case "queue.annotate":
+      donation.annotateQueueItem(
+        command.id,
+        {
+          ...(command.outcome === undefined ? {} : { outcome: command.outcome }),
+          ...(command.difficulty === undefined ? {} : { difficulty: command.difficulty }),
+        },
+        yield* nowMs,
+      );
+      return donation.state();
+    case "options.set":
+      if (!donation.state().consented) {
+        return { ...donation.state(), refused: "not-consented" as const };
+      }
+      donation.setOptions(command.options, yield* nowMs);
+      return donation.state();
+    case "profile.set":
+      if (!donation.state().consented) {
+        return { ...donation.state(), refused: "not-consented" as const };
+      }
+      donation.setProfile(command.profile, yield* nowMs);
       return donation.state();
     case "folders.set":
       if (!donation.setExcludedFolders(command.folders)) {

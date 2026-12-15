@@ -1,5 +1,6 @@
 // 공통 타입 정의.
-// 원칙: 서버로 나가는 형식(OutboundRecord)에는 모델 출력 문자열을 담는 필드가 없다.
+// 원칙: 전송 형식은 둘이다. 제1 형식에는 모델 출력 문자열을 담는 필드가 없다. 제2 형식은 답변을
+// 내보내도 된다고 이용 조건을 확인한 서비스의 대화에만 쓰고, 그 이용 조건의 식별자를 함께 담는다.
 
 /** AI 서비스 사업자 식별자. 예: 'openai', 'anthropic', 'google', 'xai', 'microsoft' */
 export type ProviderId = string;
@@ -7,8 +8,14 @@ export type ProviderId = string;
 /** 사업자 분류. 수집 정책 표의 행에 해당한다. */
 export type ProviderClass = "restricted" | "excluded" | "unrestricted" | "partner";
 
-/** 기여 데이터의 유형. */
-export type DataType = "instruction" | "edit_op" | "preference" | "corrective_turn";
+/** 기여 데이터의 유형. annotation은 기부자가 대기 중인 항목에 덧붙인 표시다. */
+export type DataType = "instruction" | "edit_op" | "preference" | "corrective_turn" | "annotation";
+
+/** 전송 형식. 1은 답변 없이, 2는 답변과 이용 조건 식별자를 함께 담는다. */
+export type TransferFormat = 1 | 2;
+
+/** 답변을 받을 수 있는 곳의 범위. 그 답변을 만든 모델의 이용 조건이 정한다. */
+export type RecipientScope = "any" | "provider-only" | "contracted" | "research";
 
 /** 허용 용도. train = 학습 허용, eval_only = 평가 한정, excluded = 수집 제외 */
 export type UsageTag = "train" | "eval_only" | "excluded";
@@ -91,12 +98,69 @@ export interface PiiRemovalInfo {
   birthDate: number;
 }
 
+export const CONTEXT_RULES = "context-v1";
+export const CONTEXT_GAPS = ["first", "under1m", "under10m", "under1h", "over1h"] as const;
+export const CONTEXT_REQUESTS = [
+  "explain",
+  "write",
+  "fix",
+  "confirm",
+  "correct",
+  "approve",
+  "reject",
+  "other",
+] as const;
+export const CONTEXT_LENGTHS = ["xs", "s", "m", "l", "xl"] as const;
+export const CONTEXT_SCRIPTS = ["hangul", "latin", "mixed", "other"] as const;
+/** 순번은 이 값까지만 센다. 아주 긴 대화의 뒤쪽은 모두 같은 값이 된다. */
+export const CONTEXT_MAX_TURN = 200;
+
 /**
- * 전송 형식. 서버로 나갈 수 있는 유일한 형태다.
- * 모델 출력 문자열을 담는 필드를 두지 않는다.
+ * 맥락 기술 정보. 답변 없이는 뜻을 알기 어려운 짧은 지시가 대화의 어디에 놓였는지 알려 준다.
+ * 답변을 보지 않고 사용자가 쓴 글과 시각만으로 정하며, 모든 값은 정해진 목록에서 고른다.
  */
+export interface ContextInfo {
+  rules: typeof CONTEXT_RULES;
+  /** 기부를 켠 뒤 이 대화에서 몇 번째로 보낸 지시인가 */
+  turn: number;
+  /** 바로 앞 지시와의 시간 간격 */
+  gap: (typeof CONTEXT_GAPS)[number];
+  request: (typeof CONTEXT_REQUESTS)[number];
+  length: (typeof CONTEXT_LENGTHS)[number];
+  script: (typeof CONTEXT_SCRIPTS)[number];
+}
+
+export const ANNOTATION_OUTCOMES = ["solved", "partly", "unsolved"] as const;
+export const ANNOTATION_DIFFICULTIES = ["easy", "normal", "hard"] as const;
+
+/** 기부자가 덧붙인 표시. 자유롭게 쓴 글은 없고 목록에서 고른 값뿐이다. */
+export interface AnnotationContent {
+  /** 표시가 가리키는 레코드의 ref */
+  target: string;
+  outcome?: (typeof ANNOTATION_OUTCOMES)[number];
+  difficulty?: (typeof ANNOTATION_DIFFICULTIES)[number];
+}
+
+/** 기부자가 따로 허락한 쓰임. derive는 서버가 이 글로 파생 데이터를 만드는 것, public은 공개 데이터셋에 싣는 것이다. */
+export type ConsentScope = "derive" | "public";
+
+/** 서버로 나갈 수 있는 유일한 형태다. */
 export interface OutboundRecord {
   recordType: DataType;
+  /** 없으면 제1 형식이다 */
+  format?: TransferFormat;
+  /** 이 레코드에 적용되는 서비스 이용 조건의 식별자. 이용 조건이 바뀌면 이 값으로 찾아 뺀다 */
+  termsId?: string;
+  /** 기기가 붙인 임의 값. 표시(annotation)가 이 값으로 레코드를 가리킨다 */
+  ref?: string;
+  context?: ContextInfo;
+  annotation?: AnnotationContent;
+  scopes?: ConsentScope[];
+  /** 제2 형식에서만 쓴다. 답변을 내보내도 되는 서비스의 답변 본문 */
+  modelText?: string;
+  /** 제2 형식에서만 쓴다. 답변을 만든 모델과 그 답변을 받을 수 있는 곳 */
+  modelId?: string;
+  recipients?: RecipientScope;
   /** 사용자가 쓴 텍스트 (instruction, corrective_turn) */
   content?: string;
   editOp?: EditOpRecord;
@@ -106,7 +170,10 @@ export interface OutboundRecord {
   usageTag: "train" | "eval_only";
   policyVersion: string;
   consentVersion: string;
-  /** 대화 식별자가 아니다. 기부를 켤 때 기기에서 새로 뽑는 임의 값이라 계정과 이어지지 않는다 */
+  /**
+   * 세션 연결 식별자. 대화 식별자가 아니라 기부를 켤 때 기기에서 새로 뽑는 임의 값이라 계정과
+   * 이어지지 않는다. 정해진 횟수나 시간이 지나면 바뀌고, 기부자가 연결을 끄면 레코드마다 다르다
+   */
   sessionId: string;
   inputSource: { typedChars: number; pastedChars: number };
   similarityCheck: SimilarityCheckInfo;
@@ -138,4 +205,43 @@ export interface QueueItem {
   /** 기부자가 민감할 수 있는 항목을 보내도 된다고 했다 */
   approved?: boolean;
   record: OutboundRecord;
+}
+
+export const PROFILE_OCCUPATIONS = [
+  "developer",
+  "designer",
+  "planner",
+  "researcher",
+  "educator",
+  "student",
+  "office",
+  "medical",
+  "legal",
+  "creator",
+  "other",
+] as const;
+export const PROFILE_FIELDS = [
+  "software",
+  "data",
+  "science",
+  "engineering",
+  "business",
+  "finance",
+  "health",
+  "law",
+  "education",
+  "arts",
+  "public",
+  "other",
+] as const;
+export const PROFILE_EXPERIENCES = ["under1y", "1to3y", "3to10y", "over10y"] as const;
+
+/**
+ * 기여자 속성 정보. 선택 사항이고 본인이 밝힌 값이다. 레코드와 따로 보관하며, 같은 값을 가진
+ * 사람이 적으면 넘기기 전에 더 넓은 값으로 바꾸거나 뺀다.
+ */
+export interface DonorProfile {
+  occupation?: (typeof PROFILE_OCCUPATIONS)[number];
+  field?: (typeof PROFILE_FIELDS)[number];
+  experience?: (typeof PROFILE_EXPERIENCES)[number];
 }

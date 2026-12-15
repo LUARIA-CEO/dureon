@@ -5,6 +5,7 @@
 // 보내는 것은 전송 형식(OutboundRecord)뿐이다. 로그인 정보나 모델 출력은 여기를 지나지 않는다.
 
 import type { OutboundQueue } from "./queue.ts";
+import type { DonorProfile } from "./types.ts";
 
 export type SendFailureCode =
   | "endpoint-invalid"
@@ -143,7 +144,7 @@ export async function sendDue(
           report.delivered.push({ id: item.id, recordId: r.recordId });
         }
       });
-      queue.removeWhere((item) => answered.has(item.id));
+      queue.removeAnswered(answered);
     }
   } catch (error) {
     report.failure = failureOf(error);
@@ -173,6 +174,8 @@ export interface RecordStatus {
   status: "stored" | "included" | "held";
   /** 처음 실린 데이터셋 버전 */
   versionId?: string;
+  /** 서비스 이용 조건이 바뀌어 서버가 이 레코드의 답변 부분을 지웠다 */
+  outputStopped?: boolean;
 }
 
 const STATUS_OF: Record<string, RecordStatus["status"]> = {
@@ -194,7 +197,12 @@ export async function recordStatus(
   const records = (body as { records?: unknown } | null)?.records;
   if (!Array.isArray(records)) throw new SendError({ code: "response-invalid" });
   return records.flatMap((row: unknown) => {
-    const r = row as { recordId?: unknown; state?: unknown; versionId?: unknown } | null;
+    const r = row as {
+      recordId?: unknown;
+      state?: unknown;
+      versionId?: unknown;
+      outputStopped?: unknown;
+    } | null;
     const status = typeof r?.state === "string" ? STATUS_OF[r.state] : undefined;
     if (typeof r?.recordId !== "string" || status === undefined) return [];
     return [
@@ -202,9 +210,22 @@ export async function recordStatus(
         recordId: r.recordId,
         status,
         ...(typeof r.versionId === "string" ? { versionId: r.versionId } : {}),
+        ...(r.outputStopped === true ? { outputStopped: true } : {}),
       },
     ];
   });
+}
+
+/**
+ * 기여자 속성 정보를 서버에 맡기거나(값이 있을 때) 지운다(null). 서버는 레코드와 따로 보관한다.
+ * 실패하면 SendError.
+ */
+export async function saveProfile(
+  endpoint: string,
+  donorKey: string,
+  profile: DonorProfile | null,
+): Promise<void> {
+  await request(routeUrl(checkEndpoint(endpoint), "v1/profile"), jsonPost(donorKey, { profile }));
 }
 
 /** 서버가 집계한 내 기여 현황. */

@@ -1,10 +1,12 @@
 // 기기 안 처리 파이프라인.
 // 사용자 입력 하나를 받아, 서버로 나갈 수 있는 레코드(OutboundRecord)만 만들어 돌려준다.
-// 모델 출력은 비교에만 쓰이고 어떤 레코드에도 들어가지 않는다.
+// 모델 출력은 비교에만 쓰이고 제1 형식의 레코드에는 들어가지 않는다. 답변을 담는 제2 형식은
+// processExchange 한 곳에서만 만들고, 조건이 하나라도 맞지 않으면 만들지 않는다.
 
 import type { CollectionPolicy } from "../policy.ts";
-import { providerClassOf, usageTagFor } from "../policy.ts";
+import { outputRuleFor, providerClassOf, termsIdFor, usageTagFor } from "../policy.ts";
 import type {
+  ConsentScope,
   DataType,
   InputSpan,
   OutboundRecord,
@@ -14,6 +16,7 @@ import type {
   SimilarityCheckInfo,
   UserInput,
 } from "../types.ts";
+import { describeContext } from "./context.ts";
 import { isCorrectiveTurn } from "./corrective.ts";
 import { bestAlignment } from "./diff.ts";
 import { addPiiInfo, emptyPiiInfo, removePii } from "./pii.ts";
@@ -59,6 +62,12 @@ export interface PipelineContext {
   sessionId: string;
   thresholds: Thresholds;
   now: Date;
+  /** 기부를 켠 뒤 이 대화에서 몇 번째 지시인가. 주면 맥락 기술 정보를 붙인다 */
+  turn?: number;
+  /** 바로 앞 지시를 보낸 때 */
+  previousAt?: Date | undefined;
+  /** 기부자가 따로 허락한 쓰임 */
+  scopes?: ConsentScope[];
 }
 
 function normalizeSpans(input: UserInput): InputSpan[] {
@@ -87,8 +96,12 @@ function baseRecord(
   similarityCheck: SimilarityCheckInfo,
   piiRemoved: PiiRemovalInfo,
 ): OutboundRecord {
+  const termsId = termsIdFor(ctx.policy, ctx.provider);
   return {
     recordType,
+    format: 1,
+    ...(termsId === undefined ? {} : { termsId }),
+    ...(ctx.scopes === undefined || ctx.scopes.length === 0 ? {} : { scopes: [...ctx.scopes] }),
     provider: ctx.provider,
     providerClass: providerClassOf(ctx.policy, ctx.provider),
     usageTag,
@@ -116,6 +129,23 @@ function simInfo(thresholdId: string, checked: number, dropped: number): Similar
  * @param modelTexts 같은 세션에서 이 입력보다 앞선 모델 출력들 (기기 안에만 있다)
  */
 export function processUserInput(
+  input: UserInput,
+  modelTexts: string[],
+  ctx: PipelineContext,
+): OutboundRecord[] {
+  const records = buildRecords(input, modelTexts, ctx);
+  if (ctx.turn === undefined || records.length === 0) return records;
+  // 맥락 기술 정보는 답변을 보지 않고 사용자가 쓴 글과 시각만으로 정한다.
+  const context = describeContext({
+    text: input.text,
+    turn: ctx.turn,
+    now: ctx.now,
+    previousAt: ctx.previousAt,
+  });
+  return records.map((record) => ({ ...record, context }));
+}
+
+function buildRecords(
   input: UserInput,
   modelTexts: string[],
   ctx: PipelineContext,
@@ -261,5 +291,94 @@ export function processPreference(
     regenerateCount: pref.regenerateCount,
     ...(reason ? { reason } : {}),
   };
+  return rec;
+}
+
+/** 답변을 함께 보내려면 갖춰야 하는 것. 하나라도 없으면 제2 형식을 만들지 않는다. */
+export interface ExchangeInput {
+  input: UserInput;
+  /** 이 지시에 이어진 답변 본문. 도구 실행 결과나 읽어 들인 파일 내용은 넣지 않는다 */
+  answer: string;
+  /** 답변을 만든 모델의 파일 요약값(SHA-256). 모델 이름만으로는 등록 모델로 보지 않는다 */
+  modelDigest: string;
+  /** 기부자가 답변 제공에 따로 동의했는가 */
+  outputConsent: boolean;
+  /** 같은 대화에서 답변을 내보내면 안 되는 서비스가 쓴 글. 겹치는 부분을 빼는 데만 쓴다 */
+  disallowedModelTexts: string[];
+}
+
+/**
+ * 제2 형식: 사용자가 쓴 지시와 그에 이어진 답변을 함께 담는다. 수집 정책이 이 서비스의 답변 제공을
+ * 허용하고, 모델이 요약값으로 등록 모델과 일치하고, 기부자가 답변 제공에 동의한 때에만 만든다.
+ * 그렇지 않으면 null이고, 호출한 쪽은 제1 형식(processUserInput)으로 처리한다.
+ */
+export function processExchange(
+  exchange: ExchangeInput,
+  ctx: PipelineContext,
+): OutboundRecord | null {
+  const rule = outputRuleFor(ctx.policy, ctx.provider);
+  if (!rule.allowed || !exchange.outputConsent) return null;
+  const model = ctx.policy.registeredModels?.find(
+    (m) =>
+      m.digest.toLowerCase() === exchange.modelDigest.toLowerCase() &&
+      m.provider.toLowerCase() === ctx.provider.toLowerCase(),
+  );
+  if (model === undefined) return null;
+  const { input } = exchange;
+  if (input.text.length > MAX_INPUT_CHARS || exchange.answer.length > MAX_INPUT_CHARS) return null;
+
+  const spans = normalizeSpans(input);
+  const inputSource = { typedChars: 0, pastedChars: 0 };
+  for (const s of spans) {
+    if (s.source === "typed") inputSource.typedChars += s.length;
+    else inputSource.pastedChars += s.length;
+  }
+  if (inputSource.typedChars === 0) return null;
+  // 붙여넣은 구간은 남이 쓴 글일 수 있으므로 제2 형식에서도 뺀다.
+  const typedText = spans
+    .filter((s) => s.source === "typed")
+    .map((s) => input.text.slice(s.start, s.start + s.length))
+    .join(" ")
+    .trim();
+
+  // 답변을 내보내면 안 되는 서비스의 글이 이 답변을 거쳐 옮겨지지 않게, 양쪽에서 겹치는 부분을 뺀다.
+  const index = buildModelIndex(exchange.disallowedModelTexts);
+  const th = ctx.thresholds;
+  const userSim = filterBySimilarity(typedText, index, th.similarity);
+  const answerSim = filterBySimilarity(exchange.answer, index, th.similarity);
+  const user = removePii(userSim.text);
+  const answer = removePii(answerSim.text);
+  const content = user.text.trim();
+  const modelText = answer.text.trim();
+  if (!content || !modelText) return null;
+
+  const tag = usageTagFor(ctx.policy, ctx.provider, "instruction");
+  if (tag === "excluded") return null;
+  const rec = baseRecord(
+    ctx,
+    "instruction",
+    tag,
+    inputSource,
+    simInfo(
+      th.id,
+      userSim.unitsChecked + answerSim.unitsChecked,
+      userSim.unitsDropped + answerSim.unitsDropped,
+    ),
+    addPiiInfo(user.info, answer.info),
+  );
+  rec.format = 2;
+  rec.termsId = model.termsId;
+  rec.content = content;
+  rec.modelText = modelText;
+  rec.modelId = model.modelId;
+  rec.recipients = rule.recipients ?? "provider-only";
+  if (ctx.turn !== undefined) {
+    rec.context = describeContext({
+      text: input.text,
+      turn: ctx.turn,
+      now: ctx.now,
+      previousAt: ctx.previousAt,
+    });
+  }
   return rec;
 }
