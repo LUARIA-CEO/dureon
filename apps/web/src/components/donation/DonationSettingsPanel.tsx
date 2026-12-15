@@ -351,7 +351,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                       </span>
                     )}
                     <span className="mt-1.5 flex flex-wrap gap-1.5">
-                      <span className="w-36">
+                      <span className="max-w-60 min-w-36 flex-1">
                         <PickOne
                           label={gt`How it turned out: ${{ content: entry.summary.slice(0, 60) }}`}
                           none={gt({
@@ -372,7 +372,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                           }
                         />
                       </span>
-                      <span className="w-36">
+                      <span className="max-w-60 min-w-36 flex-1">
                         <PickOne
                           label={gt`How hard it was: ${{ content: entry.summary.slice(0, 60) }}`}
                           none={gt({
