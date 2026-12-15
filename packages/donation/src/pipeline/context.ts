@@ -32,11 +32,11 @@ const SHORT_REPLIES: Array<[Request, RegExp]> = [
 const REQUESTS: Array<[Request, RegExp]> = [
   [
     "fix",
-    /(고쳐|고치|수정|바꿔|바꾸|변경|리팩터|되돌려|fix|change|refactor|update|rename|replace|revert)/i,
+    /(고쳐|고치|수정|바꿔|바꾸|변경|리팩터|되돌려|지워|없애|빼 ?줘|fix|remove|delete|change|refactor|update|rename|replace|revert)/i,
   ],
   [
     "write",
-    /(만들어|작성|써 ?줘|짜 ?줘|추가|구현|생성|create|write|add|implement|generate|build|make)/i,
+    /(만들어|작성|써 ?줘|짜 ?줘|추가|구현|생성|출력해|출력하|정리해|보여 ?줘|넣어|create|write|add|implement|generate|build|make)/i,
   ],
   [
     "explain",
