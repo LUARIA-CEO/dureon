@@ -77,11 +77,18 @@ Vercel 프로젝트에 넣을 환경 변수:
 | 이름                          | 뜻                                                                                          |
 | ----------------------------- | ------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                | Postgres 주소. 없으면 `POSTGRES_URL`을 쓴다.                                                |
+| `DATABASE_CA_CERT`            | Postgres가 자체 인증 기관을 쓸 때 그 인증서(PEM). 있으면 이 인증서로 서버를 확인한다.       |
 | `DONATION_ADMIN_TOKEN`        | 관리 경로의 토큰(16자 이상). 없으면 관리 경로가 닫힌다.                                     |
 | `COLLECTOR_OPEN`              | `true`일 때만 새 기부와 속성을 받는다. 그 전에는 503으로 답하고, 철회와 조회는 그대로 된다. |
 | `COLLECTOR_ALLOWED_COUNTRIES` | 기부자 요청을 받는 나라(쉼표로 나열, 기본 `KR`). 그 밖에서 온 기부자 요청은 403으로 답한다. |
 
 - 함수는 `icn1`(서울)에서 돌고(`dist/vercel.json`), 처음 불릴 때 표가 있는지 한 번 확인한다.
+- 표를 만들 때 행 수준 보안을 켠다. Supabase처럼 `public` 표를 REST로도 내보내는 곳에서 그 길로는 아무것도 읽거나 쓰지 못하게 하려는 것이다. 표의 주인으로 붙는 이 서버는 영향을 받지 않는다.
+- Supabase는 자체 인증 기관을 써서 `sslmode=require`만으로는 `SELF_SIGNED_CERT_IN_CHAIN`으로 실패한다. 검증을 끄지 말고 Supabase가 공개한 루트 인증서(대시보드 Database → SSL, `prod-ca-2021.crt`)를 `DATABASE_CA_CERT`에 넣는다.
+- `dist/`는 만들 때마다 지워지므로 `vercel link`는 `infra/collector`에서 하고, 올릴 때 `.vercel/project.json`의 두 값을 `VERCEL_ORG_ID`·`VERCEL_PROJECT_ID`로 준 뒤 `vercel deploy --prod --cwd dist`를 쓴다.
+
+**지금 운영 중인 배포 (2026-12-16).** Vercel 팀 `luaria`의 프로젝트 `dureon-collector`, 주소 `https://dureon-collector.vercel.app`(자체 주소 `collect.dureon.ai`는 DNS에 CNAME을 넣으면 붙는다). 저장소는 Vercel Marketplace로 만든 Supabase Postgres `dureon-collector-db`(서울 `icn1`, 무료 요금제)이다. `COLLECTOR_OPEN`을 넣지 않아 닫혀 있다: `POST /v1/contributions`와 `POST /v1/profile`은 503, `GET /v1/policy`·`/v1/versions`·`/v1/me`와 관리 경로는 답한다. 관리 토큰은 Vercel에만 있고(민감 값이라 다시 읽을 수 없다) 운영자 PC의 `~/.dureon/collector-admin-token.txt`에 사본이 있다. 앱에는 아직 이 주소를 넣지 않았다. 처리방침의 빈칸(운영자 이름, 보유 기간, 제공받는 자)을 채운 판에서 주소를 넣고 `COLLECTOR_OPEN=true`로 연다. 무료 요금제의 Supabase는 일주일쯤 쓰지 않으면 멈추므로 열기 전에 요금제를 올린다. 대한민국 밖에서 온 요청을 403으로 막는 것은 시험으로만 확인했고 실제 해외 주소에서는 해 보지 못했다.
+
 - 나라는 Vercel이 붙이는 `x-vercel-ip-country`로 가린다. 이 값이 없는 요청(내 컴퓨터의 서버)은 막지 않는다.
 - 함수에는 파일을 둘 곳이 없어 `POST /v1/admin/deliveries`는 오류로 답한다. 납품과 공개 파일은 운영자의 컴퓨터에서 `DATABASE_URL=... node src/deliver.ts <파일을 둘 폴더> create <버전> <받는 곳>`으로 만든다(`list`, `recall`, `publish`도 같다).
 - 관리 경로로 바꾼 정책 표는 Postgres에 남아, 다시 바꿀 때까지 코드에 든 기본 표보다 앞선다. 파일 저장소에서는 서버를 다시 켜면 기본 표로 돌아간다.

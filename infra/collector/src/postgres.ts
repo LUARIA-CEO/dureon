@@ -39,6 +39,8 @@ export const TABLES = [
 
 // doc는 jsonb가 아니라 json이다. 넣은 글자 그대로 두어 파일 저장소와 같은 모양으로 읽힌다.
 // 접근 기록에는 주소를 둘 칸이 없다.
+// 관리형 Postgres(Supabase 등)는 public 표를 REST로도 내보낸다. 행 수준 보안을 켜 두면 정책이 없어 그 길로는
+// 아무것도 읽거나 쓰지 못한다. 표의 주인으로 붙는 이 서버는 영향을 받지 않는다. 이미 켜진 표는 건드리지 않는다.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS donor_identity (
   key_hash text PRIMARY KEY,
@@ -113,6 +115,18 @@ CREATE TABLE IF NOT EXISTS access_log (
   route text NOT NULL,
   status integer NOT NULL
 );
+DO $rls$
+DECLARE t text;
+BEGIN
+  FOR t IN
+    SELECT c.relname FROM pg_class c
+    WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r'
+      AND NOT c.relrowsecurity AND c.relname = ANY (ARRAY[${TABLES.map((table) => `'${table}'`).join(", ")}])
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END
+$rls$;
 `;
 
 const RECORD_COLUMNS = [
@@ -175,12 +189,22 @@ export async function ensureSchema(pool: Pg.Pool): Promise<void> {
   }
 }
 
-/** DATABASE_URL(없으면 POSTGRES_URL)로 연결 풀을 만든다. */
+/** DATABASE_URL(없으면 POSTGRES_URL)로 연결 풀을 만든다. DATABASE_CA_CERT(PEM)가 있으면 그 인증 기관으로 서버를 확인한다. */
 export function poolFromEnv(env: Record<string, string | undefined>): Pg.Pool {
   // 빈 값으로 잡혀 있는 변수는 없는 것으로 본다.
   const connectionString = env.DATABASE_URL || env.POSTGRES_URL;
   if (!connectionString) throw new Error("DATABASE_URL이나 POSTGRES_URL이 있어야 한다");
-  const pool = new Pg.Pool({ connectionString, max: 3, connectionTimeoutMillis: 10_000 });
+  const config: Pg.PoolConfig = { connectionString, max: 3, connectionTimeoutMillis: 10_000 };
+  const ca = env.DATABASE_CA_CERT;
+  if (ca) {
+    // 자체 인증 기관을 쓰는 곳(Supabase 등)은 그 인증서로 서버를 확인한다. pg는 주소의 sslmode가
+    // ssl 설정을 덮어쓰므로 주소에서는 뺀다.
+    const url = new URL(connectionString);
+    url.searchParams.delete("sslmode");
+    config.connectionString = url.toString();
+    config.ssl = { ca, rejectUnauthorized: true };
+  }
+  const pool = new Pg.Pool(config);
   // 쉬던 연결이 끊겨도 프로세스를 죽이지 않는다. 다음 요청이 새로 잇는다.
   pool.on("error", () => undefined);
   return pool;

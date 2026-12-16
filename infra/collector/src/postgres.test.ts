@@ -72,6 +72,11 @@ NodeTest.test("표 만들기는 자료가 있어도 다시 돌릴 수 있다", a
   await ensureSchema(pool);
   assert.equal((await store.record(kept!.recordId!))!.body!.content, "달력을 만들어줘");
   assert.equal(await store.verifyLedger(), true);
+  const open = await pool.query(
+    "SELECT relname FROM pg_class WHERE relname = ANY ($1) AND relkind = 'r' AND NOT relrowsecurity",
+    [TABLES],
+  );
+  assert.deepEqual(open.rows, []);
 });
 
 NodeTest.test(
