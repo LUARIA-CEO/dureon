@@ -975,6 +975,7 @@ interface StagePackageJson {
   readonly description: string;
   readonly license: string;
   readonly author: string;
+  readonly homepage: string;
   readonly main: string;
   readonly build: Record<string, unknown>;
   readonly dependencies: Record<string, unknown>;
@@ -4118,6 +4119,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     license: "MIT",
     // The installer shows this as the publisher. Replace it with the operator's name before a release.
     author: "Dureon",
+    // electron-builder refuses to build Linux packages (AppImage, deb) without a homepage.
+    homepage: "https://dureon.ai",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
