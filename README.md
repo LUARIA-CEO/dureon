@@ -88,7 +88,7 @@ Vercel 프로젝트에 넣을 환경 변수:
 - Supabase는 자체 인증 기관을 써서 `sslmode=require`만으로는 `SELF_SIGNED_CERT_IN_CHAIN`으로 실패한다. 검증을 끄지 말고 Supabase가 공개한 루트 인증서(대시보드 Database → SSL, `prod-ca-2021.crt`)를 `DATABASE_CA_CERT`에 넣는다.
 - `dist/`는 만들 때마다 지워지므로 `vercel link`는 `infra/collector`에서 하고, 올릴 때 `.vercel/project.json`의 두 값을 `VERCEL_ORG_ID`·`VERCEL_PROJECT_ID`로 준 뒤 `vercel deploy --prod --cwd dist`를 쓴다.
 
-**지금 운영 중인 배포 (2026-12-16).** Vercel 팀 `luaria`의 프로젝트 `dureon-collector`, 주소 `https://dureon-collector.vercel.app`(자체 주소 `collect.dureon.ai`는 DNS에 CNAME을 넣으면 붙는다). 저장소는 Vercel Marketplace로 만든 Supabase Postgres `dureon-collector-db`(서울 `icn1`, 무료 요금제)이다. `COLLECTOR_OPEN`을 넣지 않아 닫혀 있다: `POST /v1/contributions`와 `POST /v1/profile`은 503, `GET /v1/policy`·`/v1/versions`·`/v1/me`와 관리 경로는 답한다. 관리 토큰은 Vercel에만 있고(민감 값이라 다시 읽을 수 없다) 운영자 PC의 `~/.dureon/collector-admin-token.txt`에 사본이 있다. 앱에는 아직 이 주소를 넣지 않았다. 처리방침의 빈칸(운영자 이름, 보유 기간, 제공받는 자)을 채운 판에서 주소를 넣고 `COLLECTOR_OPEN=true`로 연다. 무료 요금제의 Supabase는 일주일쯤 쓰지 않으면 멈추므로 열기 전에 요금제를 올린다. 대한민국 밖에서 온 요청을 403으로 막는 것은 시험으로만 확인했고 실제 해외 주소에서는 해 보지 못했다.
+**지금 운영 중인 배포 (2026-12-16 낮부터 열림).** Vercel 팀 `luaria`의 프로젝트 `dureon-collector`, 주소 `https://collect.dureon.ai`(가비아 DNS에 `CNAME collect → 763ddba9b5943755.vercel-dns-016.com.`, 인증서는 `vercel certs issue`로 받았다. `https://dureon-collector.vercel.app`도 같은 서버다). 저장소는 Vercel Marketplace로 만든 Supabase Postgres `dureon-collector-db`(서울 `icn1`, 무료 요금제)이다. `COLLECTOR_OPEN=true`를 넣어 열려 있다. 관리 토큰은 Vercel에만 있고(민감 값이라 다시 읽을 수 없다) 운영자 PC의 `~/.dureon/collector-admin-token.txt`에 사본이 있다. 베타 10부터 앱에 이 주소가 고정돼 있다. 연 날 베타 10 설치본으로 한 번 확인했다: 동의하고 기부를 켠 대화에서 쓴 글 한 건이 서버에 들어갔고(`/v1/me`의 기록 1건), 앱에서 모두 철회하니 서버 기록이 0건이 됐다. 시험 글은 그 철회로 지웠다. 닫으려면 Vercel에서 `COLLECTOR_OPEN`을 지우고 다시 배포한다(철회와 조회는 닫힌 동안에도 된다). 남은 것: 무료 요금제의 Supabase는 일주일쯤 쓰지 않으면 멈추므로 요금제를 올려야 한다(결제는 운영자가 한다). 대한민국 밖에서 온 요청을 403으로 막는 것은 시험으로만 확인했고 실제 해외 주소에서는 해 보지 못했다.
 
 - 나라는 Vercel이 붙이는 `x-vercel-ip-country`로 가린다. 이 값이 없는 요청(내 컴퓨터의 서버)은 막지 않는다.
 - 함수에는 파일을 둘 곳이 없어 `POST /v1/admin/deliveries`는 오류로 답한다. 납품과 공개 파일은 운영자의 컴퓨터에서 `DATABASE_URL=... node src/deliver.ts <파일을 둘 폴더> create <버전> <받는 곳>`으로 만든다(`list`, `recall`, `publish`도 같다).
@@ -231,6 +231,11 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
   - `Dureon-0.1.14-arm64.dmg` SHA-256 `9e065235894d2c3182a7133e5bfaaa7ca42cf08bb70c3df06731c2799f7fff76`
   - `Dureon-0.1.14-x64.dmg` SHA-256 `dc0fa040c7769ed6214ce816b42b9dcdd2defbf4d84849dff3990811beeb06dd`
   - `Dureon-x86_64.AppImage` SHA-256 `f30db15cb3c26f830213285a2c3075b38bf338152308fb4e8158ab7dc2348364`
+- 2026-12-16에 `fe66045e` 커밋(받는 곳·보유 기간 표시, 민감 글 별도 동의, 받는 주소 고정, `consent-v6`)으로 돌렸다(실행 49719801399). macOS x64 작업이 이번에도 같은 시간 초과로 한 번 실패했고, 그 작업만 다시 돌려 성공했다. 네 파일을 `v0.1.14-beta.10` 릴리스에 올렸다. Windows 파일은 이 PC(Windows 11)에 설치해 실제 수집 서버로 보내기와 철회까지 확인했다. macOS·Linux 파일은 이번에도 "실제 기기 확인 전"이다. 베타 9 릴리스에는 새 판 안내를 붙였다.
+  - `Dureon-0.1.14-x64.exe` SHA-256 `7b36af220ac0388bce46472d38dd9fac9074f77e018ee88ebad32de51c9e8ac2`
+  - `Dureon-0.1.14-arm64.dmg` SHA-256 `951e6fc68aae8f972c287afc0dda49d30e4e2f7c63e0c1a6a50db95891283620`
+  - `Dureon-0.1.14-x64.dmg` SHA-256 `339441a233a500e01f8fa358ce6f75cbaa6fcbf467e55669c5638308e2c253a4`
+  - `Dureon-x86_64.AppImage` SHA-256 `365f67fce11d0b845943698f4b9f8d4c2e072d6d14bfb73d4b90f0b24b76a5d4`
 - 만들어지는 것까지만 확인했다. macOS 판과 Linux 판은 실제 기기에서 열어 보지 못했다. macOS 판은 서명 없이 만든 것이다(아래 "서명과 공증").
 - 첫 실행(`58f2aea8`)에서는 Linux 작업만 멈췄다. electron-builder가 `homepage` 없이는 AppImage와 deb를 만들지 않아서였고, `scripts/build-desktop-artifact.ts`의 stage `package.json`에 `homepage`를 넣어 고쳤다.
 - 이 저장소는 2026-12-14 특허 출원 뒤에 공개했다. 공개 저장소에서는 GitHub가 제공하는 표준 러너를 무료로 쓴다. 2026-12-15에 저장소의 Actions를 켜고, 원본에서 온 워크플로 30개는 저절로 돌지 않게 하나씩 꺼 두었다(Actions → 워크플로 → Disable workflow). 지금 켜져 있는 것은 "Fork desktop build" 하나다. 원본을 새로 합치면 새 워크플로가 켜진 채 들어올 수 있으니 합친 뒤 목록을 다시 본다.
