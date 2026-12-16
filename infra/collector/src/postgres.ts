@@ -293,6 +293,7 @@ class PostgresTx implements Tx {
     add((p) => `depends_on && ${p}::text[]`, q.dependsOn);
     add((p) => `terms_id = ${p}`, q.termsId);
     add((p) => `lineage_terms_id = ${p}`, q.lineageTermsId);
+    add((p) => `received_at < ${p}`, q.receivedBefore);
     const rows = await this.rows<{ doc: StoredRecord }>(
       `SELECT doc FROM records WHERE ${where.join(" AND ") || "true"} ORDER BY seq`,
       params,
@@ -335,6 +336,11 @@ class PostgresTx implements Tx {
        ON CONFLICT (content_key) DO UPDATE SET record_id = excluded.record_id`,
       [contentKey, recordId],
     );
+  }
+
+  async dropContent(recordIds: readonly string[]): Promise<void> {
+    if (recordIds.length === 0) return;
+    await this.rows("DELETE FROM content_index WHERE record_id = ANY($1::text[])", [recordIds]);
   }
 
   async moveContent(fromRecordId: string, toRecordId: string): Promise<void> {

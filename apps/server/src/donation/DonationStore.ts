@@ -29,7 +29,7 @@ import {
 } from "@t3tools/donation";
 
 /** Bump when the consent text changes what a person agrees to; everyone is then asked again. */
-export const DONATION_CONSENT_VERSION = "consent-v5";
+export const DONATION_CONSENT_VERSION = "consent-v6";
 /**
  * The kinds of record this consent text asks to give, kept with the consent. Nothing of another
  * kind leaves the device, even if the engine starts producing it.
@@ -72,9 +72,16 @@ export interface DonationOptions {
   readonly linkTurns: boolean;
   readonly derive: boolean;
   readonly publicRelease: boolean;
+  /** Items that may be sensitive can be donated, each one only once the person allows it. */
+  readonly sensitive: boolean;
 }
 
-const DEFAULT_OPTIONS: DonationOptions = { linkTurns: true, derive: false, publicRelease: false };
+const DEFAULT_OPTIONS: DonationOptions = {
+  linkTurns: true,
+  derive: false,
+  publicRelease: false,
+  sensitive: false,
+};
 
 /** What a donating thread is known by outside this device, and where its next item sits. */
 interface ThreadLink {
@@ -151,7 +158,7 @@ interface PersistedState {
   threads: Record<string, ThreadLink | string | true>;
   options?: Partial<DonationOptions>;
   /** When each extra permission was last turned on: the record of that separate consent. */
-  optionsAgreedAt?: Partial<Record<"derive" | "publicRelease" | "profile", string>>;
+  optionsAgreedAt?: Partial<Record<"derive" | "publicRelease" | "sensitive" | "profile", string>>;
   profile?: DonorProfile;
   /** The collection server has not been told about the latest `profile` yet. */
   profileUnsynced?: boolean;
@@ -169,16 +176,24 @@ interface PersistedState {
 }
 
 /**
- * 운영자의 수집 서버 주소. 배포 빌드 전에 채우면 사용자가 주소를 몰라도 보낼 수 있다.
- * 사용자가 설정에 저장한 주소가 먼저이고, 비워 두면 기본 주소가 없다.
+ * 운영자의 수집 서버 주소. 동의 화면이 "받는 곳"으로 알리는 사람이 운영하는 주소여야 한다.
+ * 이 주소가 있으면 글은 이 주소나 같은 컴퓨터로만 간다. 남이 퍼뜨린 주소를 저장해도 쓰지 않는다.
+ * 비워 두면 기본 주소가 없고, 저장한 주소를 그대로 쓴다.
  */
-const DEFAULT_COLLECTION_ENDPOINT: string = "";
+const OPERATOR_COLLECTION_ENDPOINT: string = "https://collect.dureon.ai";
 
-const defaultEndpoint = (): string | null => {
-  if (DEFAULT_COLLECTION_ENDPOINT === "") return null;
+/**
+ * T3CODE_DONATION_ENDPOINT points a developer's build at their own collection server; empty means
+ * no fixed server at all.
+ */
+export const operatorEndpoint = (): string =>
+  process.env.T3CODE_DONATION_ENDPOINT ?? OPERATOR_COLLECTION_ENDPOINT;
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const endpointUrl = (endpoint: string): URL | null => {
   try {
-    checkEndpoint(DEFAULT_COLLECTION_ENDPOINT);
-    return DEFAULT_COLLECTION_ENDPOINT;
+    return checkEndpoint(endpoint);
   } catch {
     return null;
   }
@@ -298,8 +313,10 @@ export class DonationStore {
   private readonly keysPath: string;
   private readonly sentPath: string;
   readonly queue: OutboundQueue;
+  private readonly operatorEndpoint: string | null;
 
-  constructor(stateDir: string, holdMs?: number) {
+  constructor(stateDir: string, holdMs?: number, operatorEndpoint = "") {
+    this.operatorEndpoint = endpointUrl(operatorEndpoint) === null ? null : operatorEndpoint;
     const dir = NodePath.join(stateDir, "donation");
     NodeFS.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.statePath = NodePath.join(dir, "state.json");
@@ -337,7 +354,7 @@ export class DonationStore {
       enabledThreadIds: consented ? Object.keys(s.threads) : [],
       queue: queueEntries(this.queue.list()),
       sent: this.sentList(),
-      endpoint: s.endpoint ?? defaultEndpoint(),
+      endpoint: this.endpoint(),
       excludedFolders: s.excludedFolders ?? [],
       options: { ...DEFAULT_OPTIONS, ...s.options },
       profile: cleanProfile(s.profile),
@@ -348,11 +365,12 @@ export class DonationStore {
     const s = this.read();
     const before = { ...DEFAULT_OPTIONS, ...s.options };
     const agreedAt = { ...s.optionsAgreedAt };
-    for (const key of ["derive", "publicRelease"] as const) {
+    for (const key of ["derive", "publicRelease", "sensitive"] as const) {
       if (options[key] && !before[key]) agreedAt[key] = new Date(nowMs).toISOString();
       if (!options[key]) delete agreedAt[key];
     }
     this.write({ ...s, options: { ...options }, optionsAgreedAt: agreedAt });
+    if (!options.sensitive) this.queue.disapproveAll();
   }
 
   /** Keeps what the person says about themselves; the collection server is told on the next send. */
@@ -515,8 +533,17 @@ export class DonationStore {
     return key;
   }
 
+  /** Where records may go: the operator's server, or this computer while testing. */
+  private allowsEndpoint(endpoint: string): boolean {
+    const url = endpointUrl(endpoint);
+    if (url === null) return false;
+    if (this.operatorEndpoint === null || LOCAL_HOSTS.has(url.hostname)) return true;
+    return url.origin === new URL(this.operatorEndpoint).origin;
+  }
+
   endpoint(): string | null {
-    return this.read().endpoint ?? defaultEndpoint();
+    const saved = this.read().endpoint;
+    return saved != null && this.allowsEndpoint(saved) ? saved : this.operatorEndpoint;
   }
 
   /** Returns false when `version` is not the consent text this build shows. */
@@ -571,13 +598,7 @@ export class DonationStore {
   /** Returns false, and keeps the saved address, when `endpoint` is not one records may go to. */
   setEndpoint(endpoint: string | null): boolean {
     const trimmed = endpoint?.trim() ?? "";
-    if (trimmed !== "") {
-      try {
-        checkEndpoint(trimmed);
-      } catch {
-        return false;
-      }
-    }
+    if (trimmed !== "" && !this.allowsEndpoint(trimmed)) return false;
     this.write({ ...this.read(), endpoint: trimmed === "" ? null : trimmed });
     return true;
   }
@@ -609,7 +630,9 @@ export class DonationStore {
     return this.queue.remove(id);
   }
 
+  /** False, and nothing changes, until the person has agreed to donating possibly sensitive items. */
   approveQueueItem(id: string): boolean {
+    if (!{ ...DEFAULT_OPTIONS, ...this.read().options }.sensitive) return false;
     return this.queue.approve(id);
   }
 

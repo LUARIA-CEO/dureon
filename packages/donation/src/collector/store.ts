@@ -576,12 +576,14 @@ class Rules {
   /**
    * 레코드의 내용을 지우고 점수 상태를 갱신한다. 그 레코드에 붙은 표시와 그 레코드를 입력으로 한
    * 파생 레코드도 계보를 따라 한 단계씩 함께 지운다. endedTermsId를 주면 기부자의 철회가 아니라
-   * 이용 조건이 끝나서 빼는 것이다.
+   * 이용 조건이 끝나서 빼는 것이다. 지운 글은 해시도 남기지 않는다. 짧은 글은 해시만으로도
+   * 그 글이 있었는지 맞춰 볼 수 있기 때문이다.
    */
   private async erase(
     roots: StoredRecord[],
     at: string,
     endedTermsId?: string,
+    cause: "withdraw_requested" | "retention_expired" = "withdraw_requested",
   ): Promise<StoredRecord[]> {
     const erased: StoredRecord[] = [];
     let level = roots;
@@ -598,7 +600,7 @@ class Rules {
             r.endedTermsId = endedTermsId;
             this.log({ pseudonym, event: "terms_ended", at, recordId, termsId: endedTermsId });
           } else if (depth === 0) {
-            this.log({ pseudonym, event: "withdraw_requested", at, recordId });
+            this.log({ pseudonym, event: cause, at, recordId });
           }
           r.withdrawnAt = at;
           r.body = null;
@@ -619,8 +621,18 @@ class Rules {
       const dependents = await this.tx.records({ dependsOn: followed });
       level = followed.flatMap((id) => dependents.filter((d) => dependsOn(d).includes(id)));
     }
-    await this.promoteDuplicatesOf(erased.map((r) => r.recordId));
+    const erasedIds = erased.map((r) => r.recordId);
+    await this.promoteDuplicatesOf(erasedIds);
+    await this.tx.dropContent(erasedIds);
     return erased;
+  }
+
+  /** 보유 기간이 지난 레코드를 철회와 같은 방식으로 지운다. 지운 레코드의 수를 돌려준다. */
+  async expire(now: Date, retentionDays: number): Promise<number> {
+    const receivedBefore = new Date(now.getTime() - retentionDays * DAY_MS).toISOString();
+    const due = await this.tx.records({ active: true, receivedBefore });
+    const erased = await this.erase(due, now.toISOString(), undefined, "retention_expired");
+    return erased.length;
   }
 
   /**
@@ -1234,6 +1246,7 @@ export class Store {
 
   receive = (...a: Parameters<Rules["receive"]>) => this.write((s) => s.receive(...a));
   withdraw = (...a: Parameters<Rules["withdraw"]>) => this.write((s) => s.withdraw(...a));
+  expire = (...a: Parameters<Rules["expire"]>) => this.write((s) => s.expire(...a));
   setProfile = (...a: Parameters<Rules["setProfile"]>) => this.write((s) => s.setProfile(...a));
   buildVersion = (...a: Parameters<Rules["buildVersion"]>) =>
     this.write((s) => s.buildVersion(...a));

@@ -62,7 +62,8 @@ function matcher(q: RecordQuery): (r: StoredRecord) => boolean {
       (r.duplicateOf !== undefined && duplicateOf.has(r.duplicateOf))) &&
     (targets === undefined || dependsOn(r).some((id) => targets.has(id))) &&
     (q.termsId === undefined || r.termsId === q.termsId) &&
-    (q.lineageTermsId === undefined || r.lineage?.termsId === q.lineageTermsId);
+    (q.lineageTermsId === undefined || r.lineage?.termsId === q.lineageTermsId) &&
+    (q.receivedBefore === undefined || r.receivedAt < q.receivedBefore);
 }
 
 export class FileBackend implements Backend {
@@ -260,6 +261,13 @@ export class FileBackend implements Backend {
         writing();
         for (const [key, id] of this.contentIndex) {
           if (id === fromRecordId) this.contentIndex.set(key, toRecordId);
+        }
+      },
+      dropContent: async (recordIds) => {
+        writing();
+        const gone = new Set(recordIds);
+        for (const [key, id] of this.contentIndex) {
+          if (gone.has(id)) this.contentIndex.delete(key);
         }
       },
 

@@ -97,6 +97,7 @@ export interface LedgerEntry {
     | "included_confirmed"
     | "included"
     | "withdraw_requested"
+    | "retention_expired"
     | "content_deleted"
     | "excluded"
     | "score_cancelled"
@@ -170,6 +171,8 @@ export interface RecordQuery {
   dependsOn?: readonly string[];
   termsId?: string;
   lineageTermsId?: string;
+  /** 이 시각보다 먼저 받은 것만 */
+  receivedBefore?: string;
 }
 
 /** 이 레코드가 기대는 레코드. 표시는 가리키는 레코드, 파생은 계보의 입력이다. */
@@ -202,6 +205,8 @@ export interface Tx {
   putContentOwner(contentKey: string, recordId: string): Promise<void>;
   /** 한 레코드가 처음 보낸 것으로 돼 있던 글을 다른 레코드의 것으로 옮긴다 */
   moveContent(fromRecordId: string, toRecordId: string): Promise<void>;
+  /** 이 레코드들이 처음 보낸 것으로 돼 있는 글의 해시를 지운다 */
+  dropContent(recordIds: readonly string[]): Promise<void>;
 
   endedTerms(): Promise<Map<string, EndedTerms>>;
   putEndedTerms(termsId: string, ended: EndedTerms): Promise<void>;

@@ -3110,6 +3110,8 @@ it.effect(
           sent: [],
           endpoint: null,
           excludedFolders: ["/srv/work"],
+          options: { linkTurns: true, derive: false, publicRelease: false, sensitive: false },
+          profile: {},
         },
       );
       const revoked = yield* writer[WS_METHODS.donationCommand]({ type: "consent.revoke" });

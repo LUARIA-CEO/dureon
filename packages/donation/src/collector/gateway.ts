@@ -138,6 +138,12 @@ export function gatewayOptionsFromEnv(
   };
 }
 
+/** 받은 글을 두는 날수. 처리방침에 적은 보유 기간과 같아야 한다. 기본은 3년이다. */
+export function retentionDaysFromEnv(env: Record<string, string | undefined>): number {
+  const days = Number(env.COLLECTOR_RETENTION_DAYS);
+  return Number.isInteger(days) && days > 0 ? days : 1095;
+}
+
 const DONOR_ROUTES = new Set([
   "POST /v1/contributions",
   "POST /v1/withdraw",

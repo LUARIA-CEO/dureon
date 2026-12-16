@@ -3,7 +3,11 @@
 // 서버리스 함수로 도는 수집 서버. 모든 /v1/* 요청을 함수 하나가 받고, 자료는 Postgres에 둔다.
 
 import type * as NodeHttp from "node:http";
-import { createHandler, gatewayOptionsFromEnv } from "@t3tools/donation/collector";
+import {
+  createHandler,
+  gatewayOptionsFromEnv,
+  retentionDaysFromEnv,
+} from "@t3tools/donation/collector";
 import { Store } from "@t3tools/donation/collector/store";
 import { ensureSchema, poolFromEnv, PostgresBackend } from "./postgres.ts";
 
@@ -20,7 +24,12 @@ export function createCollector(env: Record<string, string | undefined>): Handle
       await pool.end().catch(() => undefined);
       throw error;
     }
-    return createHandler(new Store(new PostgresBackend(pool)), {
+    const store = new Store(new PostgresBackend(pool));
+    // 따로 도는 일꾼이 없어, 차가운 시작 때마다 보유 기간이 지난 글을 지운다. 못 지워도 요청은 받는다.
+    await store.expire(new Date(), retentionDaysFromEnv(env)).catch((error: unknown) => {
+      console.error("보유 기간이 지난 글을 지우지 못했다:", (error as { name?: unknown }).name);
+    });
+    return createHandler(store, {
       // 배포한 서버는 COLLECTOR_OPEN=true로 열기 전까지 새 기부를 받지 않는다.
       ...gatewayOptionsFromEnv(env, false),
       // 주소는 앞단이 붙여 준다. 요청 수를 세는 데만 쓰고 저장하지 않는다.

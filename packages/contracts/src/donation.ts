@@ -139,6 +139,8 @@ export const DonationOptions = Schema.Struct({
   derive: Schema.Boolean,
   /** Items may go into a dataset published to anyone. */
   publicRelease: Schema.Boolean,
+  /** Items that may be sensitive can be donated, each one only once the person allows it. */
+  sensitive: Schema.Boolean,
 });
 export type DonationOptions = typeof DonationOptions.Type;
 export type DonationSentEntry = typeof DonationSentEntry.Type;
@@ -278,6 +280,7 @@ export const DonationCommandResult = Schema.Struct({
       "folder-excluded",
       "endpoint-invalid",
       "folders-invalid",
+      "sensitive-not-agreed",
     ]),
   ),
   /** Present after `thread.set` turns a thread off: how many of its waiting items were removed. */

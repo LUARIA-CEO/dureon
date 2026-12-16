@@ -4,11 +4,11 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { DonationPreviewRow, ScopedThreadRef } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "~/state/query";
-import { PRIVACY_POLICY_URL, TERMS_URL } from "~/legalLinks";
+import { DONATION_OPERATOR, PRIVACY_POLICY_URL, TERMS_URL } from "~/legalLinks";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Badge } from "../ui/badge";
@@ -211,6 +211,13 @@ export function DonationConsentDialog({
             <>
               <PreviewTable rows={preview.rows} />
               <ul className="list-disc space-y-1 ps-5 text-muted-foreground text-sm">
+                <li className="text-foreground">
+                  <T>
+                    Your items go to <Var>{DONATION_OPERATOR}</Var>, the person who runs this
+                    service. They are kept for 3 years from the day they arrive and then deleted. An
+                    item you withdraw is deleted right away.
+                  </T>
+                </li>
                 <li>
                   <T>
                     Only what you type into the message box is collected. AI answers, attachments
@@ -231,8 +238,9 @@ export function DonationConsentDialog({
                 <li>
                   <T>
                     Items that may be about health, sex life, beliefs, politics, crime, genetics or
-                    ethnicity are marked and are not sent until you allow each one. One you do not
-                    allow within 7 days is deleted.
+                    ethnicity are marked and held back. Agreeing here does not cover them: they are
+                    sent only if you turn on the separate choice for them in Settings → Data
+                    donation and then allow each one. One you do not allow within 7 days is deleted.
                   </T>
                 </li>
                 <li>

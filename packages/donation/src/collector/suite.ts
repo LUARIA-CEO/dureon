@@ -904,6 +904,24 @@ export function collectorSuite(harness: SuiteHarness): void {
     },
   );
 
+  NodeTest.test("보유 기간이 지난 글은 철회처럼 지우고, 그보다 새 글은 둔다", async () => {
+    const store = await fresh();
+    const send = async (donor: string, text: string, at: Date) =>
+      (await store.receive(donor, [record(text)], OPEN_POLICY, at))[0]!.recordId!;
+    const old = await send(DONOR, "달력을 만들어줘", day(1));
+    const recent = await send(DONOR, "시계를 만들어줘", day(900));
+    assert.equal(await store.expire(day(1097), 1095), 1);
+    assert.equal((await store.record(old))!.body, null);
+    assert.equal((await store.record(recent))!.body!.content, "시계를 만들어줘");
+    const events = (await store.ledger()).filter((e) => e.recordId === old).map((e) => e.event);
+    assert.equal(events.includes("retention_expired"), true);
+    assert.equal(events.includes("withdraw_requested"), false);
+    // 지운 글의 해시는 남지 않아, 같은 글이 다시 와도 새 글로 받는다.
+    const again = await send("donor-b-0123456789abcdef", "달력을 만들어줘", day(1098));
+    assert.equal((await store.record(again))!.duplicateOf, undefined);
+    assert.equal(await store.verifyLedger(), true);
+  });
+
   NodeTest.test("실패한 요청은 레코드도 원장도 남기지 않는다", async () => {
     const store = await fresh();
     await assert.rejects(

@@ -26,7 +26,6 @@ import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settings
 import { useSettingsScope } from "../settings/SettingsScopeContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
@@ -101,8 +100,6 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
   const allowed = useAtomValue(serverEnvironment.donationCommand.permissionAtom(environmentId));
   const runCommand = useAtomCommand(serverEnvironment.donationCommand);
   const [pending, setPending] = useState(false);
-  const [endpointDraft, setEndpointDraft] = useState<string | null>(null);
-  const [endpointRefused, setEndpointRefused] = useState(false);
   const [foldersDraft, setFoldersDraft] = useState<string | null>(null);
   const [foldersRefused, setFoldersRefused] = useState(false);
   const [report, setReport] = useState<DonationSendReport | null>(null);
@@ -140,13 +137,6 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
     }
     return null;
   };
-  const saveEndpoint = async () => {
-    if (endpointDraft === null) return;
-    const saved = await run({ type: "endpoint.set", endpoint: endpointDraft.trim() || null });
-    if (saved === null) return;
-    setEndpointRefused(saved.refused === "endpoint-invalid");
-    if (saved.refused === undefined) setEndpointDraft(null);
-  };
   const saveFolders = async () => {
     if (foldersDraft === null) return;
     const saved = await run({ type: "folders.set", folders: foldersDraft.split(/\r?\n/) });
@@ -157,7 +147,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
   const failureText = (failure: DonationFailure) => {
     switch (failure.code) {
       case "endpoint-missing":
-        return gt`Set the collection server address first.`;
+        return gt`This build has no collection server, so nothing can be sent.`;
       case "endpoint-invalid":
         return gt`The collection server address is not valid. It must start with https://.`;
       case "network":
@@ -259,7 +249,6 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
       </p>
     );
   }
-  const endpoint = endpointDraft ?? state.endpoint ?? "";
   const readyCount = state.queue.filter((entry) => isDonationItemDue(entry, nowMs)).length;
   const nextHeldUntil = state.queue
     .filter((entry) => entry.sensitive.length === 0 || entry.approved)
@@ -336,8 +325,13 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                         <span className="text-muted-foreground text-xs">
                           {entry.approved ? (
                             <T>You allowed this to be sent.</T>
-                          ) : (
+                          ) : state.options.sensitive ? (
                             <T>May be sensitive. Not sent until you allow it.</T>
+                          ) : (
+                            <T>
+                              May be sensitive. To send it, first turn on &quot;Donate items that
+                              may be sensitive&quot; below.
+                            </T>
                           )}
                         </span>
                       </span>
@@ -409,7 +403,7 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
                         <Button
                           variant="outline"
                           size="xs"
-                          disabled={!allowed || pending}
+                          disabled={!allowed || pending || !state.options.sensitive}
                           aria-label={gt`Allow sending this item: ${{ content: entry.summary.slice(0, 60) }}`}
                           onClick={() => void run({ type: "queue.approve", id: entry.id })}
                         >
@@ -504,34 +498,12 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
       </SettingsSection>
       <SettingsSection id="donation-sending" title={gt`Sending`}>
         <SettingsRow
-          title={gt`Collection server address`}
-          description={
-            endpointRefused
-              ? gt`That address was not saved. It must start with https://.`
-              : gt`Where donated items are sent. Nothing is sent while this is empty. Enter only an address announced on the operator's own site: whoever runs that address receives your items.`
-          }
+          title={gt`Where items go`}
+          description={gt`Donated items go only to the operator's collection server shown here. The address is fixed in the app, so nobody else can have your items sent to them.`}
           control={
-            <div className="flex w-full items-center gap-2 sm:w-96">
-              <Input
-                type="url"
-                aria-label={gt`Collection server address`}
-                value={endpoint}
-                disabled={!allowed}
-                aria-invalid={endpointRefused}
-                onChange={(event) => {
-                  setEndpointRefused(false);
-                  setEndpointDraft(event.currentTarget.value);
-                }}
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!allowed || pending || endpointDraft === null}
-                onClick={() => void saveEndpoint()}
-              >
-                <T>Save</T>
-              </Button>
-            </div>
+            <code className="text-muted-foreground text-xs">
+              {state.endpoint === null ? "-" : new URL(state.endpoint).host}
+            </code>
           }
         />
         <SettingsRow
@@ -606,6 +578,18 @@ function DonationEnvironmentSettings({ environmentId }: { readonly environmentId
               disabled={!allowed || pending || !state.consented}
               onCheckedChange={(checked) => setOption({ linkTurns: Boolean(checked) })}
               aria-label={gt`Keep a thread's messages in order`}
+            />
+          }
+        />
+        <SettingsRow
+          title={gt`Donate items that may be sensitive`}
+          description={gt`Items that may be about health, sex life, beliefs, politics, crime, genetics or ethnicity are used like your other items, to train and evaluate Korean language models, and are kept for 3 years unless you withdraw them. This is a separate choice: leave it off and nothing else changes, and such items are never sent. When it is on, each item still waits until you allow it.`}
+          control={
+            <Switch
+              checked={state.options.sensitive}
+              disabled={!allowed || pending || !state.consented}
+              onCheckedChange={(checked) => setOption({ sensitive: Boolean(checked) })}
+              aria-label={gt`Donate items that may be sensitive`}
             />
           }
         />

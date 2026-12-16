@@ -72,6 +72,8 @@ NodeTest.test("표 만들기는 자료가 있어도 다시 돌릴 수 있다", a
   await ensureSchema(pool);
   assert.equal((await store.record(kept!.recordId!))!.body!.content, "달력을 만들어줘");
   assert.equal(await store.verifyLedger(), true);
+  await store.withdraw(DONOR, [kept!.recordId!], new Date(1));
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM content_index")).rows[0].n, 0);
   const open = await pool.query(
     "SELECT relname FROM pg_class WHERE relname = ANY ($1) AND relkind = 'r' AND NOT relrowsecurity",
     [TABLES],

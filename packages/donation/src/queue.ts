@@ -136,6 +136,14 @@ export class OutboundQueue {
     return true;
   }
 
+  /** 아직 나가지 않은 항목의 허락을 모두 거둔다. 민감 항목을 다루는 동의를 거뒀을 때 쓴다. */
+  disapproveAll(): void {
+    const items = this.read();
+    if (!items.some((it) => it.approved === true)) return;
+    for (const item of items) delete item.approved;
+    this.write(items);
+  }
+
   /**
    * 보관 기간이 지나도록 나가지 못한 항목을 지우고 지운 수를 돌려준다. 허락받지 못한 민감 항목,
    * 수집 서버 주소가 없거나 서버에 닿지 못해 남은 항목이 여기에 든다. 오래 묵은 글이 한참 뒤에

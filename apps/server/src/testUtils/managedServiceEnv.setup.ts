@@ -4,3 +4,6 @@ import { SERVICE_LAUNCHER_CONTEXT_ENV } from "../cloud/serviceProtocol.ts";
 for (const name of ["T3CODE_HOME", "T3_BOOT_SERVICE_UNIT", SERVICE_LAUNCHER_CONTEXT_ENV]) {
   delete process.env[name];
 }
+
+// Tests must never reach the operator's real collection server.
+process.env.T3CODE_DONATION_ENDPOINT = "";

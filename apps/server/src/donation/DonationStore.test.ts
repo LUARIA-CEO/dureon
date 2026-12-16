@@ -129,6 +129,19 @@ it("refuses unsafe endpoints and keeps one donor key per collection server", () 
   expect(store.donorKey("https://elsewhere.example")).not.toBe(key);
 });
 
+it("sends only to the operator's server or this computer once an operator address is built in", () => {
+  const dir = newDir();
+  new DonationStore(dir).setEndpoint("https://elsewhere.example");
+  const store = new DonationStore(dir, undefined, "https://collect.example");
+  // An address saved before, or handed around by someone else, is not used.
+  expect(store.endpoint()).toBe("https://collect.example");
+  expect(store.setEndpoint("https://elsewhere.example")).toBe(false);
+  expect(store.setEndpoint("http://localhost:8787")).toBe(true);
+  expect(store.endpoint()).toBe("http://localhost:8787");
+  expect(store.setEndpoint(null)).toBe(true);
+  expect(store.state().endpoint).toBe("https://collect.example");
+});
+
 it("starts over instead of failing when a stored file is unreadable", () => {
   const dir = newDir();
   const first = new DonationStore(dir);
@@ -262,6 +275,15 @@ it("holds sensitive items until approved, and remembers what was sent until it i
   });
   expect(entry).toMatchObject({ sensitive: ["health"], approved: false });
   expect(store.queue.due(new Date(8.64e7))).toHaveLength(0);
+  // Allowing one item needs the separate agreement first, and taking it back undoes the allowing.
+  expect(store.approveQueueItem(entry!.id)).toBe(false);
+  const agree = (sensitive: boolean) =>
+    store.setOptions({ ...store.state().options, sensitive }, 0);
+  agree(true);
+  expect(store.approveQueueItem(entry!.id)).toBe(true);
+  agree(false);
+  expect(store.state().queue[0]).toMatchObject({ approved: false });
+  agree(true);
   expect(store.approveQueueItem(entry!.id)).toBe(true);
   expect(store.state().queue[0]).toMatchObject({ approved: true });
 
@@ -327,7 +349,7 @@ it("links a thread's items with a short-lived random id, or not at all when link
   expect(new Set(sessions()).size).toBe(2);
   expect(store.state().queue[2]?.context?.turn).toBe(3);
 
-  store.setOptions({ linkTurns: false, derive: true, publicRelease: false }, 0);
+  store.setOptions({ linkTurns: false, derive: true, publicRelease: false, sensitive: false }, 0);
   capture("광주 인구도 알려줘", 25 * 60 * 60 * 1000 + 1000);
   capture("대전 인구도 알려줘", 25 * 60 * 60 * 1000 + 2000);
   expect(new Set(sessions()).size).toBe(4);

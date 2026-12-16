@@ -35,6 +35,7 @@ import {
   previewThread,
   type DonationPreviewRow,
   type DonationState,
+  operatorEndpoint,
   type PastedRange,
 } from "./DonationStore.ts";
 
@@ -45,7 +46,7 @@ const PREVIEW_MESSAGE_LIMIT = 40;
 
 const store = Effect.fn("Donation.store")(function* () {
   const config = yield* ServerConfig.ServerConfig;
-  return new DonationStore(config.stateDir);
+  return new DonationStore(config.stateDir, undefined, operatorEndpoint());
 });
 
 const nowMs = Effect.map(DateTime.now, DateTime.toEpochMillis);
@@ -425,6 +426,9 @@ export const runCommand = Effect.fn("Donation.runCommand")(function* (
       donation.removeQueueItem(command.id);
       return donation.state();
     case "queue.approve":
+      if (!donation.state().options.sensitive) {
+        return { ...donation.state(), refused: "sensitive-not-agreed" as const };
+      }
       donation.approveQueueItem(command.id);
       return donation.state();
     case "queue.annotate":
