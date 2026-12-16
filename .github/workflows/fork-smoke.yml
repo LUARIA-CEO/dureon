@@ -1,0 +1,133 @@
+name: Fork release smoke test
+
+# Downloads the files of one published release and opens each on a clean runner
+# of its own operating system, then asks the operator's collection server for a
+# donor route from the runner's address. It changes nothing: it publishes no
+# file and sends the collection server an empty request under a throwaway key.
+#
+# A runner is not a person's computer. The macOS files arrive here without the
+# quarantine mark a browser download gets, so this does not show what Gatekeeper
+# tells a person who downloads the file.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to open, such as v0.1.14-beta.10
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-smoke-${{ inputs.tag }}
+  cancel-in-progress: true
+
+jobs:
+  open:
+    name: Open ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS arm64
+            id: mac-arm64
+            runner: macos-26
+            pattern: "*-arm64.dmg"
+          - label: macOS x64
+            id: mac-x64
+            runner: macos-15-intel
+            pattern: "*-x64.dmg"
+          - label: Linux x64
+            id: linux-x64
+            runner: ubuntu-24.04
+            pattern: "*.AppImage"
+          - label: Windows x64
+            id: win-x64
+            runner: windows-2025
+            pattern: "*-x64.exe"
+    steps:
+      # Same checkout as the build workflow, narrowed to the one script.
+      - name: Checkout
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout set --no-cone '/.github/scripts/'
+          git checkout --detach FETCH_HEAD
+
+      - name: Download the release file
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "${{ matrix.pattern }}" --dir dl
+          ls -l dl
+
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+
+      - name: Install what an AppImage needs
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x dl/*.AppImage
+          # What a stock Ubuntu 24.04 says before libfuse2 is added.
+          if ldconfig -p | grep -q 'libfuse\.so\.2'; then
+            echo "libfuse2 is already on this image"
+          else
+            echo "::notice::libfuse2 is not on a stock image; the AppImage needs libfuse2t64."
+            timeout 20 dl/*.AppImage --version 2>&1 | head -5 || true
+          fi
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y libfuse2t64 xvfb
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+
+      - name: Open the app
+        shell: bash
+        run: node .github/scripts/fork-smoke-open.mjs dl
+
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-${{ matrix.id }}
+          path: smoke-out/
+          if-no-files-found: warn
+
+  abroad:
+    name: Collection server from abroad
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Ask as a donor from the runner's address
+        shell: bash
+        run: |
+          set -euo pipefail
+          server="https://collect.dureon.ai"
+          key="$(openssl rand -hex 16)"
+          policy="$(curl -s -o /dev/null -w '%{http_code}' "$server/v1/policy")"
+          give="$(curl -s -o give.txt -w '%{http_code}' -X POST -H 'content-type: application/json' -H "x-donor-key: $key" -d '{"records":[]}' "$server/v1/contributions")"
+          me="$(curl -s -o me.txt -w '%{http_code}' -H "x-donor-key: $key" "$server/v1/me")"
+          echo "runner region: ${RUNNER_ENVIRONMENT:-} $(curl -s --max-time 10 https://www.cloudflare.com/cdn-cgi/trace | grep '^loc=' || true)"
+          echo "policy $policy, contributions $give, me $me"
+          cat give.txt; echo
+          # A runner inside Korea would be let in, which proves nothing either way.
+          if [[ "$policy" != "200" || "$give" != "403" || "$me" != "403" ]]; then
+            echo "::error::expected policy 200 and donor routes 403 from outside Korea"
+            exit 1
+          fi
