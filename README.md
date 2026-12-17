@@ -238,6 +238,7 @@ vp run dist:desktop:dmg:x64     # Intel Mac용
   - `Dureon-0.1.14-arm64.dmg` SHA-256 `951e6fc68aae8f972c287afc0dda49d30e4e2f7c63e0c1a6a50db95891283620`
   - `Dureon-0.1.14-x64.dmg` SHA-256 `339441a233a500e01f8fa358ce6f75cbaa6fcbf467e55669c5638308e2c253a4`
   - `Dureon-x86_64.AppImage` SHA-256 `365f67fce11d0b845943698f4b9f8d4c2e072d6d14bfb73d4b90f0b24b76a5d4`
+- 2026-12-17에 `fork-smoke.yml`로 `v0.1.14-beta.10` 릴리스의 네 파일을 러너에서 내려받아 열었다(실행 49938369329, 모두 성공). macOS 26 arm64, macOS 15 arm64, macOS 15 Intel, Ubuntu 24.04, Windows Server 2025에서 첫 화면이 나오고 설정의 데이터 기부 화면에 `collect.dureon.ai`가 보였다. macOS 파일은 임시 서명(adhoc)이라 `spctl`이 거절한다. 러너에서는 격리 표시가 없어 그대로 열리지만, 브라우저로 받은 사람은 "그래도 열기"를 거쳐야 한다. Ubuntu 24.04에는 libfuse2가 기본으로 없어 `libfuse2t64`를 설치해야 AppImage가 열린다(샌드박스는 끄지 않고 열렸다). 개인이 쓰는 Mac·Linux 컴퓨터에서는 아직 열어 보지 못했다.
 - 만들어지는 것까지만 확인했다. macOS 판과 Linux 판은 실제 기기에서 열어 보지 못했다. macOS 판은 서명 없이 만든 것이다(아래 "서명과 공증").
 - 첫 실행(`58f2aea8`)에서는 Linux 작업만 멈췄다. electron-builder가 `homepage` 없이는 AppImage와 deb를 만들지 않아서였고, `scripts/build-desktop-artifact.ts`의 stage `package.json`에 `homepage`를 넣어 고쳤다.
 - 이 저장소는 2026-12-14 특허 출원 뒤에 공개했다. 공개 저장소에서는 GitHub가 제공하는 표준 러너를 무료로 쓴다. 2026-12-15에 저장소의 Actions를 켜고, 원본에서 온 워크플로 30개는 저절로 돌지 않게 하나씩 꺼 두었다(Actions → 워크플로 → Disable workflow). 지금 켜져 있는 것은 "Fork desktop build" 하나다. 원본을 새로 합치면 새 워크플로가 켜진 채 들어올 수 있으니 합친 뒤 목록을 다시 본다.
