@@ -5,6 +5,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Esbuild from "esbuild";
+import { EXPIRE_CRON_PATH } from "../src/app.ts";
 
 const root = NodePath.join(import.meta.dirname, "..");
 const out = NodePath.join(root, "dist");
@@ -33,5 +34,7 @@ writeJson("vercel.json", {
   regions: ["icn1"],
   functions: { "api/index.js": { maxDuration: 60 } },
   rewrites: [{ source: "/(.*)", destination: "/api" }],
+  // 매일 03:00(한국 시간)에 보유 기간이 지난 글을 지운다. Vercel의 시각은 UTC다.
+  crons: [{ path: EXPIRE_CRON_PATH, schedule: "0 18 * * *" }],
 });
 console.log(`배포 폴더: ${out}`);

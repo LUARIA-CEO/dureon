@@ -62,6 +62,23 @@ NodeTest.test("COLLECTOR_OPEN=true로 연 함수는 기부를 받는다", async 
   }
 });
 
+NodeTest.test("예약 요청은 CRON_SECRET을 아는 쪽만 부를 수 있다", async () => {
+  const database = await startPglite();
+  const secret = "cron-secret-0123456789";
+  const { call, close } = await deploy({ DATABASE_URL: database.url, CRON_SECRET: secret });
+  try {
+    assert.equal((await call("/v1/cron/expire", {})).status, 403);
+    assert.equal((await call("/v1/cron/expire", { authorization: "Bearer wrong" })).status, 403);
+    assert.deepEqual(await call("/v1/cron/expire", { authorization: `Bearer ${secret}` }), {
+      status: 200,
+      body: { expired: 0 },
+    });
+  } finally {
+    close();
+    await database.stop();
+  }
+});
+
 NodeTest.test("데이터베이스 주소가 없으면 함수는 죽지 않고 받을 수 없다고 답한다", async () => {
   const { call, close } = await deploy({});
   try {

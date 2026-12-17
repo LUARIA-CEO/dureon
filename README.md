@@ -74,21 +74,23 @@ vercel deploy --prod                                    # 처음에는 vercel li
 
 Vercel 프로젝트에 넣을 환경 변수:
 
-| 이름                          | 뜻                                                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `DATABASE_URL`                | Postgres 주소. 없으면 `POSTGRES_URL`을 쓴다.                                                                 |
-| `DATABASE_CA_CERT`            | Postgres가 자체 인증 기관을 쓸 때 그 인증서(PEM). 있으면 이 인증서로 서버를 확인한다.                        |
-| `DONATION_ADMIN_TOKEN`        | 관리 경로의 토큰(16자 이상). 없으면 관리 경로가 닫힌다.                                                      |
-| `COLLECTOR_OPEN`              | `true`일 때만 새 기부와 속성을 받는다. 그 전에는 503으로 답하고, 철회와 조회는 그대로 된다.                  |
-| `COLLECTOR_ALLOWED_COUNTRIES` | 기부자 요청을 받는 나라(쉼표로 나열, 기본 `KR`). 그 밖에서 온 기부자 요청은 403으로 답한다.                  |
-| `COLLECTOR_RETENTION_DAYS`    | 받은 글을 두는 날수(기본 1095, 3년). 지나면 철회와 같은 방식으로 지운다. 처리방침의 보유 기간과 같아야 한다. |
+| 이름                          | 뜻                                                                                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | Postgres 주소. 없으면 `POSTGRES_URL`을 쓴다.                                                                                                        |
+| `DATABASE_CA_CERT`            | Postgres가 자체 인증 기관을 쓸 때 그 인증서(PEM). 있으면 이 인증서로 서버를 확인한다.                                                               |
+| `DONATION_ADMIN_TOKEN`        | 관리 경로의 토큰(16자 이상). 없으면 관리 경로가 닫힌다.                                                                                             |
+| `COLLECTOR_OPEN`              | `true`일 때만 새 기부와 속성을 받는다. 그 전에는 503으로 답하고, 철회와 조회는 그대로 된다.                                                         |
+| `COLLECTOR_ALLOWED_COUNTRIES` | 기부자 요청을 받는 나라(쉼표로 나열, 기본 `KR`). 그 밖에서 온 기부자 요청은 403으로 답한다.                                                         |
+| `COLLECTOR_RETENTION_DAYS`    | 받은 글을 두는 날수(기본 1095, 3년). 지나면 철회와 같은 방식으로 지운다. 처리방침의 보유 기간과 같아야 한다.                                        |
+| `CRON_SECRET`                 | 매일 도는 정리 요청(`/v1/cron/expire`)의 비밀값(16자 이상). Vercel이 예약 요청에 `Authorization: Bearer <값>`으로 붙인다. 없으면 그 경로는 403이다. |
 
 - 함수는 `icn1`(서울)에서 돌고(`dist/vercel.json`), 처음 불릴 때 표가 있는지 한 번 확인한다.
+- 보유 기간이 지난 글은 매일 18:00 UTC(한국 시간 03:00)에 Vercel의 예약 요청(`dist/vercel.json`의 `crons`)이 `/v1/cron/expire`를 불러 지운다. 예약 요청이 빠진 날에 대비해 차가운 시작 때도 한 번 지운다.
 - 표를 만들 때 행 수준 보안을 켠다. Supabase처럼 `public` 표를 REST로도 내보내는 곳에서 그 길로는 아무것도 읽거나 쓰지 못하게 하려는 것이다. 표의 주인으로 붙는 이 서버는 영향을 받지 않는다.
 - Supabase는 자체 인증 기관을 써서 `sslmode=require`만으로는 `SELF_SIGNED_CERT_IN_CHAIN`으로 실패한다. 검증을 끄지 말고 Supabase가 공개한 루트 인증서(대시보드 Database → SSL, `prod-ca-2021.crt`)를 `DATABASE_CA_CERT`에 넣는다.
 - `dist/`는 만들 때마다 지워지므로 `vercel link`는 `infra/collector`에서 하고, 올릴 때 `.vercel/project.json`의 두 값을 `VERCEL_ORG_ID`·`VERCEL_PROJECT_ID`로 준 뒤 `vercel deploy --prod --cwd dist`를 쓴다.
 
-**지금 운영 중인 배포 (2026-12-16 낮부터 열림).** Vercel 팀 `luaria`의 프로젝트 `dureon-collector`, 주소 `https://collect.dureon.ai`(가비아 DNS에 `CNAME collect → 763ddba9b5943755.vercel-dns-016.com.`, 인증서는 `vercel certs issue`로 받았다. `https://dureon-collector.vercel.app`도 같은 서버다). 저장소는 Vercel Marketplace로 만든 Supabase Postgres `dureon-collector-db`(서울 `icn1`, 무료 요금제)이다. `COLLECTOR_OPEN=true`를 넣어 열려 있다. 관리 토큰은 Vercel에만 있고(민감 값이라 다시 읽을 수 없다) 운영자 PC의 `~/.dureon/collector-admin-token.txt`에 사본이 있다. 베타 10부터 앱에 이 주소가 고정돼 있다. 연 날 베타 10 설치본으로 한 번 확인했다: 동의하고 기부를 켠 대화에서 쓴 글 한 건이 서버에 들어갔고(`/v1/me`의 기록 1건), 앱에서 모두 철회하니 서버 기록이 0건이 됐다. 시험 글은 그 철회로 지웠다. 닫으려면 Vercel에서 `COLLECTOR_OPEN`을 지우고 다시 배포한다(철회와 조회는 닫힌 동안에도 된다). 남은 것: 무료 요금제의 Supabase는 일주일쯤 쓰지 않으면 멈추므로 요금제를 올려야 한다(결제는 운영자가 한다). 대한민국 밖에서 온 요청을 403으로 막는 것은 시험으로만 확인했고 실제 해외 주소에서는 해 보지 못했다.
+**지금 운영 중인 배포 (2026-12-16 낮부터 열림).** Vercel 팀 `luaria`의 프로젝트 `dureon-collector`, 주소 `https://collect.dureon.ai`(가비아 DNS에 `CNAME collect → 763ddba9b5943755.vercel-dns-016.com.`, 인증서는 `vercel certs issue`로 받았다. `https://dureon-collector.vercel.app`도 같은 서버다). 저장소는 Vercel Marketplace로 만든 Supabase Postgres `dureon-collector-db`(서울 `icn1`, 무료 요금제)이다. `COLLECTOR_OPEN=true`를 넣어 열려 있다. 관리 토큰은 Vercel에만 있고(민감 값이라 다시 읽을 수 없다) 운영자 PC의 `~/.dureon/collector-admin-token.txt`에 사본이 있다. 베타 10부터 앱에 이 주소가 고정돼 있다. 연 날 베타 10 설치본으로 한 번 확인했다: 동의하고 기부를 켠 대화에서 쓴 글 한 건이 서버에 들어갔고(`/v1/me`의 기록 1건), 앱에서 모두 철회하니 서버 기록이 0건이 됐다. 시험 글은 그 철회로 지웠다. 닫으려면 Vercel에서 `COLLECTOR_OPEN`을 지우고 다시 배포한다(철회와 조회는 닫힌 동안에도 된다). 2026-12-17에 `CRON_SECRET`을 넣고 매일 도는 정리 요청을 켰다(사본은 운영자 PC의 `~/.dureon/collector-cron-secret.txt`). 대한민국 밖에서 온 요청을 막는 것은 같은 날 GitHub의 미국 러너에서 확인했다(`fork-smoke.yml`, 실행 49937167218: `/v1/policy` 200, `/v1/contributions`와 `/v1/me` 403). 남은 것: Supabase가 무료 요금제다. 무료 요금제는 일주일쯤 요청이 없으면 데이터베이스를 멈추는데, 매일 도는 정리 요청이 데이터베이스를 읽으므로 그 조건에는 걸리지 않을 것으로 본다(멈춘 적이 있는지는 지켜봐야 한다). 백업 기간과 용량 때문에 글이 쌓이기 시작하면 요금제를 올린다(결제는 운영자가 한다).
 
 - 나라는 Vercel이 붙이는 `x-vercel-ip-country`로 가린다. 이 값이 없는 요청(내 컴퓨터의 서버)은 막지 않는다.
 - 함수에는 파일을 둘 곳이 없어 `POST /v1/admin/deliveries`는 오류로 답한다. 납품과 공개 파일은 운영자의 컴퓨터에서 `DATABASE_URL=... node src/deliver.ts <파일을 둘 폴더> create <버전> <받는 곳>`으로 만든다(`list`, `recall`, `publish`도 같다).
