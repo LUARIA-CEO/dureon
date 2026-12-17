@@ -50,7 +50,9 @@ jobs:
             runner: windows-2025
             pattern: "*-x64.exe"
     steps:
-      # Same checkout as the build workflow, narrowed to the one script.
+      # Same checkout as the build workflow, narrowed to the one script. The
+      # pattern has no leading slash because Git Bash on Windows would turn it
+      # into a Windows path.
       - name: Checkout
         shell: bash
         env:
@@ -62,7 +64,7 @@ jobs:
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git sparse-checkout set --no-cone '/.github/scripts/'
+          git sparse-checkout set --no-cone '.github/scripts/'
           git checkout --detach FETCH_HEAD
 
       - name: Download the release file
