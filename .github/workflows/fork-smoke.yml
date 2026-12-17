@@ -37,6 +37,10 @@ jobs:
             id: mac-arm64
             runner: macos-26
             pattern: "*-arm64.dmg"
+          - label: macOS 15 arm64
+            id: mac15-arm64
+            runner: macos-15
+            pattern: "*-arm64.dmg"
           - label: macOS x64
             id: mac-x64
             runner: macos-15-intel
