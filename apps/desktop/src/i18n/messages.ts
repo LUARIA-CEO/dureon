@@ -16,22 +16,9 @@ const DEFAULT_LOCALE = "en";
 
 // English is the source text and loads nothing. Keep the keys in step with gt.config.json.
 const CATALOGS: Readonly<Record<string, () => Promise<{ readonly default: unknown }>>> = {
-  de: () => import("./translations/de.json", { with: { type: "json" } }),
-  es: () => import("./translations/es.json", { with: { type: "json" } }),
-  fr: () => import("./translations/fr.json", { with: { type: "json" } }),
   ja: () => import("./translations/ja.json", { with: { type: "json" } }),
   ko: () => import("./translations/ko.json", { with: { type: "json" } }),
-  pl: () => import("./translations/pl.json", { with: { type: "json" } }),
-  "pt-BR": () => import("./translations/pt-BR.json", { with: { type: "json" } }),
-  ru: () => import("./translations/ru.json", { with: { type: "json" } }),
-  sv: () => import("./translations/sv.json", { with: { type: "json" } }),
   zh: () => import("./translations/zh.json", { with: { type: "json" } }),
-  id: () => import("./translations/id.json", { with: { type: "json" } }),
-  it: () => import("./translations/it.json", { with: { type: "json" } }),
-  th: () => import("./translations/th.json", { with: { type: "json" } }),
-  tr: () => import("./translations/tr.json", { with: { type: "json" } }),
-  vi: () => import("./translations/vi.json", { with: { type: "json" } }),
-  "zh-TW": () => import("./translations/zh-TW.json", { with: { type: "json" } }),
 };
 const SUPPORTED_LOCALES = [DEFAULT_LOCALE, ...Object.keys(CATALOGS)];
 

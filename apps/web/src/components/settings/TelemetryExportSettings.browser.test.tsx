@@ -63,11 +63,11 @@ import { StatBlock } from "./DiagnosticsSettings";
 
 it("names diagnostics stat details buttons in the selected language", async () => {
   await using _screen = await render(
-    <StatBlock label="Arbeitsspeicher" value="1 GB" tooltip="Gesamter Arbeitsspeicher" />,
-    { locale: "de" },
+    <StatBlock label="메모리" value="1 GB" tooltip="전체 메모리" />,
+    { locale: "ko" },
   );
 
   await expect
-    .element(page.getByRole("button", { name: /Arbeitsspeicher/ }))
-    .toHaveAccessibleName("Details zu Arbeitsspeicher");
+    .element(page.getByRole("button", { name: /메모리/ }))
+    .toHaveAccessibleName("메모리 세부 정보");
 });
