@@ -1,6 +1,7 @@
 // Adapted from opencode (MIT). Copyright (c) 2025 opencode. See LICENSE.opencode.
 import type { BundledFontProvider } from "@betteroffice/docx/layout";
 import {
+  BUNDLED_FONTS,
   configureFontCdn,
   loadBundledFontBytes,
   resolveBundledFamilyFace,
@@ -47,10 +48,14 @@ export function sheetFace(family: string, bold: boolean, italic: boolean) {
   );
 }
 
+// This fork ships only the Korean CJK face (vite.config.ts drops the others). Chinese and Japanese
+// faces draw with it; a character it lacks shows only where the system has a font for it.
+const KOREAN_FACE = BUNDLED_FONTS.find((face) => face.script === "cjk-kr");
+
 /**
  * A bundled face's bytes. The font package caches them per worker, so a face loads once per open file; the browser's
  * caches, which every worker shares, serve the files to the next.
  */
 export function loadFace(face: BundledFontFace) {
-  return loadBundledFontBytes(face);
+  return loadBundledFontBytes(KOREAN_FACE && face.script?.startsWith("cjk-") ? KOREAN_FACE : face);
 }
